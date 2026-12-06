@@ -227,6 +227,24 @@ def _post_tiktok(path, caption, mode, privacy):
                       headers={"Content-Type": "video/mp4", "Content-Range": f"bytes 0-{size - 1}/{size}"})
     if up.status_code not in (200, 201):
         raise RuntimeError(f"TikTok upload {up.status_code}: {up.text[:200]}")
+    # Hỏi TikTok trạng thái xử lý: tải lên xong chưa chắc đã vào hộp thư (video lỗi định dạng, hộp thư đầy…)
+    pid = (r.get("data") or {}).get("publish_id")
+    status = ""
+    if pid:
+        for _ in range(20):
+            time.sleep(6)
+            try:
+                st = requests.post("https://open.tiktokapis.com/v2/post/publish/status/fetch/", headers=th, json={"publish_id": pid}, timeout=30).json()
+            except Exception:
+                continue
+            d = st.get("data") or {}
+            status = d.get("status", "")
+            if status == "FAILED":
+                raise RuntimeError(f"TikTok xử lý video thất bại: {d.get('fail_reason') or st.get('error')}")
+            if status in ("SEND_TO_USER_INBOX", "PUBLISH_COMPLETE"):
+                break
+        if status not in ("SEND_TO_USER_INBOX", "PUBLISH_COMPLETE"):
+            return f"đã tải lên, TikTok vẫn đang xử lý ({status or 'chưa rõ'}) – vài phút nữa kiểm tra hộp thư trong app"
     if mode != "direct":
         return "đã gửi vào hộp thư TikTok – mở app, kiểm tra nhạc/caption rồi bấm Đăng"
     if body["post_info"]["privacy_level"] == "SELF_ONLY":
