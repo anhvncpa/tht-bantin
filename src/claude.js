@@ -14,7 +14,26 @@ export const modelFor = (env, quality) =>
   : quality === "cheap" ? env.CLAUDE_MODEL_CHEAP || "claude-haiku-5-5"
   : env.CLAUDE_MODEL || "claude-sonnet-5-5";
 
+// Khối "suy nghĩ" (thinking) bị ràng buộc với danh sách công cụ lúc tạo ra. Các agent tìm kiếm xong thường gọi bước
+// tổng hợp với danh sách công cụ KHÁC → Claude báo "Invalid signature in thinking block". Bỏ khối suy nghĩ ở các lượt
+// trợ lý đã có lời nhắn văn bản theo sau (không phải tool_result) – Claude cho phép bỏ ở các lượt đó; giữ nguyên khi
+// đang tiếp tục lượt (pause_turn) hoặc đang trả kết quả công cụ.
+const THINK = new Set(["thinking", "redacted_thinking"]);
+export function stripStaleThinking(messages) {
+  if (!Array.isArray(messages)) return messages;
+  return messages.map((m, i) => {
+    if (m.role !== "assistant" || !Array.isArray(m.content) || !m.content.some((b) => THINK.has(b?.type))) return m;
+    const next = messages[i + 1];
+    if (!next) return m;   // lượt đang tiếp tục
+    const nextHasResult = Array.isArray(next.content) && next.content.some((b) => b?.type === "tool_result");
+    if (nextHasResult) return m;
+    const content = m.content.filter((b) => !THINK.has(b?.type));
+    return { ...m, content: content.length ? content : [{ type: "text", text: "…" }] };
+  });
+}
+
 async function callApi(env, body) {
+  body = { ...body, messages: stripStaleThinking(body.messages) };
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },

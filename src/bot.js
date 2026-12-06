@@ -723,9 +723,15 @@ export async function internal(request, env, url) {
       if (au) { au.vres = results; await kvSet(env, `audit:${id}`, JSON.stringify(au)); }
       // TikTok (hộp thư) không nhận nội dung qua API → gửi riêng caption dạng chạm-để-copy để dán khi bấm Đăng trong app
       if (await kvGet(env, `ttpage:${id}`)) { await kvDel(env, `ttpage:${id}`); await sendTikTokLink(env, job); }
-      const cap = job.content?.tiktok_caption;
-      if (cap && results.some((r) => r.startsWith("🎵 TikTok:") && r.includes("hộp thư")))
-        await send(env, job.chat_id, `<code>${escHtml(cap.slice(0, 2000))}</code>${job.content?.trend_look?.hot_sounds?.length ? `\n🎶 Muốn bắt trend thì thay nhạc trong app: ${escHtml(job.content.trend_look.hot_sounds.map((x) => x.title).join(" · "))}` : ""}`, { parse_mode: "HTML" });
+      // Luôn gửi mô tả TikTok + nhạc đang hot (từ bài xu hướng, hoặc báo cáo xu hướng tuần) mỗi khi có lượt TikTok – kể cả khi lỗi, để anh đăng tay từ video ở trên
+      const cap = job.content?.tiktok_caption || [job.content?.story_hook || job.content?.title_line1 || "", (job.content?.hashtags || []).map((t) => (String(t).startsWith("#") ? t : "#" + t)).join(" ")].filter(Boolean).join("\n\n");
+      const ttLine = results.find((r) => r.startsWith("🎵 TikTok"));
+      if (cap && ttLine) {
+        let hot = job.content?.trend_look?.hot_sounds || [];
+        if (!hot.length) { try { hot = JSON.parse((await kvGet(env, "growth:trends")) || "{}").look?.hot_sounds || []; } catch (_) {} }
+        const ok = ttLine.includes("hộp thư") && !/lỗi/i.test(ttLine);
+        await send(env, job.chat_id, `${ok ? "🎵 Mô tả để dán khi bấm Đăng trong TikTok:" : "🎵 TikTok chưa nhận video – anh có thể lưu video ở trên và đăng tay với mô tả này:"}\n<code>${escHtml(cap.slice(0, 2000))}</code>${hot.length ? `\n🎶 Nhạc đang hot để bắt trend (chọn trong app TikTok): ${escHtml(hot.map((x) => x.title).join(" · "))}` : "\n🎶 Chưa có danh sách nhạc hot tuần này – gõ /xuhuong để agent cập nhật."}`, { parse_mode: "HTML" });
+      }
     }
     return Response.json({ ok: true });
   }
