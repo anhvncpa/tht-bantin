@@ -19,6 +19,9 @@ canvas{position:absolute;inset:0;z-index:2;pointer-events:none}
 /* chế độ tối / sáng */
 .D .bg{background:radial-gradient(120% 80% at 50% 38%,#262B31 0%,#16191D 62%,#101215 100%)}
 .L .bg{background:radial-gradient(120% 80% at 50% 30%,#FFFFFF 0%,#F6F5F2 70%,#ECEAE4 100%)}
+.pa.D .bg{background:radial-gradient(120% 80% at 50% 38%,#0B4377 0%,#002C54 62%,#001D38 100%)}
+.pa.L .bg{background:radial-gradient(120% 80% at 50% 30%,#FFFFFF 0%,#F1F6FB 70%,#E3ECF5 100%)}
+.pa.L .ct{color:#002C54}
 .D .ct{color:#fff;--muted:#C9CDD2}
 .L .ct{color:#23272D;--muted:#5B626B}
 .wm{position:absolute;right:-300px;bottom:-240px;width:900px}
@@ -36,7 +39,7 @@ body.mL .top,body.mL .counter b{color:#23272D} body.mL .counter{color:#5B626B}
 .dot{position:absolute;border-radius:50%;background:var(--acc)}
 .eyebrow{font-size:34px;font-weight:800;letter-spacing:.22em;color:var(--acc)}
 .L.mark .eyebrow{color:#8A5200}
-.hook{position:absolute;left:80px;right:80px;top:760px;font-size:92px;font-weight:800;line-height:1.14;letter-spacing:-.02em}
+.hook{position:absolute;left:80px;right:80px;top:720px;font-size:108px;font-weight:800;line-height:1.14;letter-spacing:-.02em}
 .t1{position:absolute;left:80px;right:80px;top:600px;font-size:96px;font-weight:800;line-height:1.08;letter-spacing:-.025em}
 .t2{position:absolute;left:80px;right:80px;font-size:150px;font-weight:900;line-height:1.02;letter-spacing:-.035em}
 .ref{position:absolute;left:80px;right:80px;font-size:36px;font-weight:600;color:var(--muted)}
@@ -106,6 +109,9 @@ const THEMES = {
   paper: { acc: { D: "#F7A933", L: "#23272D" }, mark: true,  seq: { hook: "L", title: "L", hl: "D", pt: ["L", "D"], ac: "L", end: "D" } },
   green: { acc: { D: "#3DCB8A", L: "#009A57" }, mark: false, seq: { hook: "L", title: "D", hl: "L", pt: ["D", "L"], ac: "L", end: "L" } },
   red:   { acc: { D: "#FF5A5F", L: "#E0242B" }, mark: false, seq: { hook: "D", title: "L", hl: "D", pt: ["L", "D"], ac: "D", end: "L" } },
+  // Màu PA Global (THT là thành viên): nền navy #002C54, nhấn xanh lá #77C043 / #43A548
+  navy:    { acc: { D: "#77C043", L: "#002C54" }, mark: false, pa: true, seq: { hook: "D", title: "D", hl: "L", pt: ["D", "L"], ac: "D", end: "D" } },
+  pagreen: { acc: { D: "#77C043", L: "#43A548" }, mark: false, pa: true, seq: { hook: "L", title: "D", hl: "L", pt: ["L", "D"], ac: "L", end: "D" } },
 };
 let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 const P = Array.from({ length: 70 }, () => ({ x: rnd() * 1080, y: rnd() * 1920, r: 2 + rnd() * 6, s: .2 + rnd() * .8, a: rnd() * Math.PI * 2, g: rnd() < .55 }));
@@ -124,7 +130,7 @@ window.setup = function (data) {
   const add = (kind, dur, html) => {
     if (VD[SC.length]) dur = Math.max(dur, VD[SC.length] + (kind === "end" ? 1.2 : .8));
     let mode = TH.seq[kind]; if (Array.isArray(mode)) mode = mode[ptIdx++ % mode.length];
-    const el = document.createElement("div"); el.className = `scene ${mode} ${TH.mark ? "mark" : ""} s-${kind}${kind === "end" ? " end" : ""}`;
+    const el = document.createElement("div"); el.className = `scene ${mode} ${TH.mark ? "mark" : ""} ${TH.pa ? "pa" : ""} s-${kind}${kind === "end" ? " end" : ""}`;
     el.style.setProperty("--acc", TH.acc[mode]);
     el.innerHTML = `<div class="bg">${SYM(mode === "D" ? "#fff" : "#23272D").replace("<svg", '<svg class="wm"')}</div><div class="ct">${html}</div>`;
     root.appendChild(el); SC.push({ el, kind, mode, dur }); return el;
@@ -132,7 +138,7 @@ window.setup = function (data) {
   // 1. câu mở
   const hookTxt = data.hook || data.title1;
   const h = add("hook", readTime(hookTxt, 1.5, .28, 3.2, 5), `<div class="dot" id="hookdot"></div><div class="hook">${words(accNums(hookTxt))}</div>`);
-  fit(h.querySelector(".hook"), 96, 60, 560);
+  fit(h.querySelector(".hook"), 112, 64, 620);
   // 2. tiêu đề
   const tt = `${data.title1 || ""} ${data.title2 || data.topic || ""}`;
   const t = add("title", readTime(tt, 1.7, .28, 4, 6), `${data.eyebrow ? `<div class="eyebrow" style="position:absolute;left:80px;top:480px">${esc(data.eyebrow)}</div>` : ""}<div class="t1">${words(esc(data.title1 || ""))}</div><div class="t2">${words('<span class="acc">' + esc((data.title2 || data.topic || "").replace(/[.。]$/, "") + ".") + "</span>")}</div><div class="ref"></div>`);
@@ -221,7 +227,7 @@ window.seek = function (t) {
       const dot = el.querySelector("#hookdot"), r = 60 * back(L / .6) * (1 - ease((L - .9) / .5) * .7);
       dot.style.width = dot.style.height = 2 * r + "px"; dot.style.left = 540 - r + "px"; dot.style.top = 600 - r + "px";
       dot.style.opacity = 1 - ease((L - 1.2) / .6) * .6;
-      wordsIn(el.querySelector(".hook"), L, .55, .1);
+      wordsIn(el.querySelector(".hook"), L, .12, .06);   // câu mở hiện đủ trong ~1 giây: giữ người xem 3 giây đầu
     }
     if (s.kind === "title") {
       wordsIn(el.querySelector(".t1"), L, .1, .09);
