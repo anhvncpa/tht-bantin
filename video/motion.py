@@ -142,7 +142,7 @@ def mix_audio(video, out, total, music, cues, voices=None):
     subprocess.run(cmd, check=True)
 
 
-THEMES = ["gold", "paper", "green", "red"]
+THEMES = ["navy", "gold", "pagreen", "paper", "green", "red"]
 STYLE_THEME = {"1": "red", "2": "paper", "3": "green", "4": "gold", "5": "paper", "6": "gold"}
 
 
