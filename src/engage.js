@@ -180,17 +180,18 @@ export async function takeQuestions(env, kv, n = 3) {
 const esc = (s) => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 export function shareKit(env, url, caption, title) {
   if (env.ENGAGE_SHAREKIT === "0" || !url) return null;
-  const body = String(caption || "").split("\n").map((l) => l.trim()).filter((l) => l && !/^[#📍⏱💬🇬🇧]/u.test(l) && !/english below/i.test(l));
+  const body = String(caption || "").split("\n").map((l) => l.trim()).filter((l) => l && !/^[#📍⏱💬🇬🇧👥]/u.test(l) && !/english below/i.test(l));
   const lead = body.slice(1, 3).join("\n");
   const t = title || body[0] || "Tin thuế – kế toán mới";
-  const staff = `📌 ${t}\nTin hữu ích từ THT Audit – anh chị làm kế toán, chủ doanh nghiệp nên lưu lại nhé 👇\n${url}`;
+  const zg = zaloUrl(env);
+  const zalo = `THT kính gửi Quý khách tin mới: ${t}.\n${lead ? lead + "\n" : ""}Chi tiết: ${url}${zg ? `\nNhóm Zalo cộng đồng THT Audit: ${zg}` : ""}`;
   const group = `${t}\n${lead}\n\nAi cần thêm chi tiết có thể xem bài đầy đủ tại THT Audit: ${url}`;
-  const zalo = `THT kính gửi Quý khách tin mới: ${t}.\nChi tiết: ${url}\nQuý khách theo dõi fanpage THT Audit để nhận tin thuế – kế toán mỗi ngày.`;
+  const staff = `📌 ${t}\nTin hữu ích từ THT Audit – anh chị làm kế toán, chủ doanh nghiệp nên lưu lại nhé 👇\n${url}`;
+  // Mỗi tin là 1 tin nhắn riêng, toàn bộ là khối copy: chạm 1 lần là copy đúng nội dung để dán
   return [
-    "📣 <b>Bộ lan toả bài mới</b> – chạm vào khung để copy",
-    "", "1️⃣ <b>Đăng vào 1–2 nhóm kế toán – thuế</b> (Facebook không cho phần mềm tự đăng vào nhóm):", `<code>${esc(group)}</code>`,
-    "", "2️⃣ <b>Chia sẻ về trang cá nhân của anh</b> (tuỳ chọn):", `<code>${esc(staff)}</code>`,
-    "", "3️⃣ <b>Gửi nhóm Zalo khách hàng</b> (tối đa 2 bài/tuần):", `<code>${esc(zalo)}</code>`,
-    "", `4️⃣ Tối nay mở bài → bấm vào số lượt cảm xúc → bấm <b>Mời</b> với người chưa thích trang: ${esc(url)}`,
-  ].join("\n");
+    `📣 Bài mới đã đăng – 3 tin bên dưới, chạm vào tin nào là copy tin đó: ① Zalo khách hàng ② Nhóm Facebook ③ Trang cá nhân. Tối nay mời người thích bài theo dõi trang: ${esc(url)}`,
+    `<code>${esc(zalo)}</code>`,
+    `<code>${esc(group)}</code>`,
+    `<code>${esc(staff)}</code>`,
+  ];
 }
