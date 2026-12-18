@@ -2,6 +2,7 @@
 // → PDF A4 (dài theo nội dung) + 6–8 ảnh 4:5 → anh duyệt → cấp số BT-xxx/yyyy/THT, lưu My THT → nút đăng Facebook.
 // Dành cho Kế toán trưởng và Giám đốc. Chỉ chạy khi anh gọi, không tự đăng.
 import "../public/qr.js";
+import "../public/templates.js";
 import { claude, modelFor, sourceBlocks } from "./claude.js";
 import { AGENT_DOMAINS } from "./agent.js";
 import { htmlToPdf, LETTER_FOOTER } from "./advice.js";
@@ -115,10 +116,10 @@ export const diemMoiFacts = (d) => [
 // ---------------- 2. Giao diện (THT + PA Global) ----------------
 const FONTS = `<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">`;
 const READY = `<script>(document.fonts?document.fonts.ready:Promise.resolve()).then(()=>{window.__fit&&window.__fit();document.body.setAttribute("data-ready","1")});setTimeout(()=>document.body.setAttribute("data-ready","1"),8000)</script>`;
-const LOGO = (dark = false) => {
-  const [w, m, p] = dark ? ["#FFFFFF", "#C5CEDA", "#FFFFFF"] : ["#3A3A3C", "#5B626B", "#002C54"];
-  return `<svg class="logo" viewBox="14 5 1523 500" xmlns="http://www.w3.org/2000/svg"><polygon fill="#FBB040" points="34,25 106,76 106,254 522,254 522,76 594,25 594,521 522,469 522,306 106,306 106,469 34,521"/><polygon fill="#00A651" points="34,25 594,25 522,76 350,76 350,254 278,254 278,76 106,76"/><polygon fill="#ED1C24" points="34,521 106,469 278,469 278,306 350,306 350,469 522,469 594,521"/><g fill="${w}"><polygon points="680,125 926,125 926,153 819,153 819,340 787,340 787,153 680,153"/><path d="M970,125h32v90h192v-90h32v215h-32v-98h-192v98h-32z"/><polygon transform="translate(56 0)" points="1215,125 1461,125 1461,153 1354,153 1354,340 1322,340 1322,153 1215,153"/><rect x="678" y="376" width="839" height="7"/></g><text x="678" y="470" textLength="839" lengthAdjust="spacingAndGlyphs" font-family="Inter,Arial,sans-serif" font-size="62" fill="${m}">a member of <tspan font-weight="700" fill="${p}">PA Global</tspan></text></svg>`;
-};
+// Logo chính thức THT · a member of PA Global (dùng chung với poster, xem public/templates.js)
+const LOGO = (dark = false, h = 40) => globalThis.THTTemplates.thtLogo(dark, h);
+// Liên hệ: luôn đủ Trụ sở TP.HCM và Chi nhánh Đà Nẵng
+const CONTACTS = [["TP.HCM", "25 Hoàng Hoa Thám, P. Gia Định", "(028) 3517 8796", "tht@thtaudit.com.vn"], ["Đà Nẵng", "312 Lê Đại Hành, P. Cẩm Lệ", "0901 144 078", "danang@thtaudit.com.vn"]];
 const QR = (url, size) => (url && globalThis.THTQR ? globalThis.THTQR.svg(url, size, "#002C54") : "");
 
 const BASE = `:root{--navy:#002C54;--green:#43A548;--lime:#77C043;--gold:#FBB040;--red:#ED1C24;--ink:#1F2933;--char:#3A3A3C;--mut:#5B626B;--line:#D9E1EA;--soft:#F3F6FA;--goldsoft:#FFF6E6;--greensoft:#EEF7EA}
@@ -129,7 +130,7 @@ const PDF_CSS = `${BASE}
 @page{size:A4;margin:12mm 14mm 30mm}
 p,li,td{font-size:10.5pt;line-height:1.48}
 .hd{display:flex;align-items:center;justify-content:space-between;padding-bottom:7px;border-bottom:2px solid var(--navy);margin-bottom:12px}
-.hd .logo{height:38px;width:auto}.hd .r{text-align:right;font-size:8.5pt;color:var(--mut);line-height:1.4}.hd .r b{color:var(--navy);letter-spacing:.05em;text-transform:uppercase}
+.hd .r{text-align:right;font-size:8.5pt;color:var(--mut);line-height:1.4}.hd .r b{color:var(--navy);letter-spacing:.05em;text-transform:uppercase}
 .kicker{display:inline-block;background:var(--gold);color:var(--navy);font-weight:800;font-size:8.5pt;letter-spacing:.08em;padding:3px 9px;border-radius:3px;margin-bottom:8px}
 h1{font-size:19pt;line-height:1.22;color:var(--navy);font-weight:800;margin-bottom:6px}.lead{font-size:10.5pt;color:var(--char);margin-bottom:10px}
 .meta{display:flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;margin-bottom:12px;break-inside:avoid}.meta div{flex:1;padding:7px 10px;border-right:1px solid var(--line)}.meta div:last-child{border:0}
@@ -158,7 +159,7 @@ ul.dot li{position:relative;padding-left:13px;margin-bottom:4px;font-size:9.8pt}
 const tbl = (t) => !t?.cols?.length ? "" : `<table><tr>${t.cols.map((c) => `<th>${esc(c)}</th>`).join("")}</tr>${arr(t.rows).map((r) => `<tr>${t.cols.map((_, i) => `<td>${rich(r[i] || "")}</td>`).join("")}</tr>`).join("")}</table>`;
 
 export function diemMoiHtml(d) {
-  const head = (r) => `<div class="hd">${LOGO()}<div class="r"><b>Bản tin chuyên sâu · ${esc(d.tag)}</b><br>${esc(r)}</div></div>`;
+  const head = (r) => `<div class="hd">${LOGO(false, 46)}<div class="r"><b>Bản tin chuyên sâu · ${esc(d.tag)}</b><br>${esc(r)}</div></div>`;
   const parts = arr(d.parts).map((p, i) => `<section class="part">${head(`Phần ${String.fromCharCode(65 + i)} · ${p.title}`)}
     <div class="parthd"><div class="no">${String.fromCharCode(65 + i)}</div><div><h2>${esc(p.title)}</h2><p>${esc(p.subtitle)}</p></div></div>
     ${p.before && p.after ? `<div class="vs"><div class="box"><div class="lbl" style="color:var(--mut)">Trước đây</div><p>${rich(p.before)}</p></div><div class="arr">→</div><div class="box green"><div class="lbl" style="color:var(--green)">Quy định mới</div><p>${rich(p.after)}</p></div></div>` : ""}
@@ -183,7 +184,7 @@ ${parts}
 <div class="g2"><div class="box"><h3 style="margin-top:0">Checklist Kế toán trưởng</h3><ul class="ck">${arr(d.checklist_ktt).map((x) => `<li>${rich(x)}</li>`).join("")}</ul></div>
 <div class="box"><h3 style="margin-top:0">Checklist Giám đốc</h3><ul class="ck">${arr(d.checklist_gd).map((x) => `<li>${rich(x)}</li>`).join("")}</ul></div></div>
 <div class="box red"><h3 style="margin-top:0;color:var(--red)">Rủi ro thường gặp</h3><ul class="dot">${arr(d.risks).map((x) => `<li>${rich(x)}</li>`).join("")}</ul></div>
-<div class="cta"><div class="qr">${QR(d.qr, 76)}</div><div><h4>THT hỗ trợ doanh nghiệp áp dụng ${esc(d.doc_short)}</h4><p>${arr(d.services).map(esc).join(" · ")}</p><div class="c"><b>0901 144 078</b> · danang@thtaudit.com.vn · tht@thtaudit.com.vn · thtaudit.com.vn</div></div></div>
+<div class="cta"><div class="qr">${QR(d.qr, 76)}</div><div><h4>THT hỗ trợ doanh nghiệp áp dụng ${esc(d.doc_short)}</h4><p>${arr(d.services).map(esc).join(" · ")}</p>${CONTACTS.map(([n, a, t, e]) => `<div class="c"><b>${n}</b> · ${a} · <b>${t}</b> · ${e}</div>`).join("")}<div class="c">www.thtaudit.com.vn</div></div></div>
 <p class="small" style="margin-top:8px">Bản tin do THT tóm tắt để tham khảo, không thay thế văn bản gốc và không phải ý kiến tư vấn cho trường hợp cụ thể. Căn cứ: ${esc(d.doc_no)}${d.doc_title ? " – " + esc(d.doc_title) : ""}.</p>
 </section>${READY}</body></html>`;
 }
@@ -195,7 +196,7 @@ const CARD_CSS = `${BASE}
 html,body{width:1080px;height:1350px;overflow:hidden}
 .slide{width:1080px;height:1350px;overflow:hidden;background:#fff;padding:72px 76px 0;display:flex;flex-direction:column;font-size:var(--f,1px)}
 .slide.dark{background:radial-gradient(120% 80% at 50% 30%,#0B4377 0%,#002C54 60%,#001D38 100%);color:#fff}
-.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:40px}.top .logo{height:74px;width:auto}.pg{font-size:22px;font-weight:700;color:var(--mut)}.dark .pg{color:#9FB3C8}
+.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:40px}.pg{font-size:22px;font-weight:700;color:var(--mut)}.dark .pg{color:#9FB3C8}
 .body{flex:1;display:flex;flex-direction:column}
 .k{display:inline-block;background:var(--gold);color:var(--navy);font-weight:800;font-size:24em;letter-spacing:.08em;padding:.3em .7em;border-radius:6px;margin-bottom:26px;align-self:flex-start}
 .kl{color:var(--green);font-weight:800;font-size:24em;letter-spacing:.08em;text-transform:uppercase;margin-bottom:14px}.dark .kl{color:var(--lime)}
@@ -211,7 +212,7 @@ ul.ck2{list-style:none}ul.ck2 li{position:relative;padding-left:1.7em;margin-bot
 const FIT = `<script>window.__fit=function(){var s=document.querySelector('.slide'),b=s.querySelector('.body');for(var f=1.3;f>=0.62;f-=0.03){s.style.setProperty('--f',f+'px');if(b.scrollHeight<=b.clientHeight+1)break}}</script>`;
 
 const cardShell = (d, i, n, inner, { dark = false, foot = "", swipe = "→" } = {}) => `<!doctype html><html lang="vi"><head><meta charset="utf-8">${FONTS}<style>${CARD_CSS}</style>${FIT}</head><body>
-<section class="slide${dark ? " dark" : ""}"><div class="top">${LOGO(dark)}<span class="pg">${i}/${n}</span></div><div class="body">${inner}</div>
+<section class="slide${dark ? " dark" : ""}"><div class="top">${LOGO(dark, 76)}<span class="pg">${i}/${n}</span></div><div class="body">${inner}</div>
 <div class="bot"><span>${esc(foot)}</span><span class="sw">${swipe}</span></div></section>${READY}</body></html>`;
 
 export function diemMoiCards(d) {
@@ -226,7 +227,7 @@ export function diemMoiCards(d) {
     { dark: i % 2 === 1, foot: p.subtitle.split("·").pop().trim().slice(0, 60) })));
   cards.push(cardShell(d, n - 1, n, `<div class="kl">Mốc thời gian</div><h2>Áp dụng từ khi nào?</h2><div class="tl2">${arr(d.timeline).map((t) => `<div class="it"><div class="d">${esc(t.date)}</div><div>${rich(t.text)}</div></div>`).join("")}</div>`, { foot: d.doc_no }));
   cards.push(cardShell(d, n, n, `<div class="kl">Việc cần làm ngay</div><ul class="ck2">${arr(d.checklist_short).map((x) => `<li>${rich(x)}</li>`).join("")}</ul>
-    <div class="cta2"><div class="qr">${QR(d.qr, 180)}</div><div><div style="font-size:32px;font-weight:800;margin-bottom:10px">Cần THT rà soát giúp?</div><div style="font-size:26px;line-height:1.5;color:#DCE6F0">Quét QR để gửi thông tin<br><b style="color:#fff">0901 144 078</b><br>danang@thtaudit.com.vn</div></div></div>`,
+    <div class="cta2"><div class="qr">${QR(d.qr, 180)}</div><div><div style="font-size:32px;font-weight:800;margin-bottom:10px">Cần THT rà soát giúp?</div><div style="font-size:26px;line-height:1.5;color:#DCE6F0">Quét QR để gửi thông tin<br>${CONTACTS.map(([n, , t]) => `${n}: <b style="color:#fff">${t}</b>`).join("<br>")}<br>www.thtaudit.com.vn</div></div></div>`,
     { dark: true, foot: "Bản tin tham khảo, không thay thế văn bản gốc", swipe: "thtaudit.com.vn" }));
   return cards;
 }
