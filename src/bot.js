@@ -564,6 +564,15 @@ async function afterFbPost(env, url, caption, title, extra = {}) {
 const engDeps = (env) => ({ kv: ENG_KV, chat: agentChat(env), send: (chat, text, extra) => send(env, chat, text, extra), keyboard });
 
 async function publish(env, job, targets) {
+  // Chống đăng trùng: đăng ngay thì huỷ lịch hẹn/tự duyệt còn treo; bấm trùng (hoặc 2 luồng cùng lúc) trong 15 phút thì bỏ kênh đã đăng
+  await kvDel(env, `sched:${job.id}`); await kvDel(env, `ap:${job.id}`);
+  const recent = JSON.parse((await kvGet(env, `pubrun:${job.id}`)) || "{}");
+  const fresh = (t) => !(recent[t] && Date.now() - recent[t] < 15 * 60e3);
+  const dup = targets.filter((t) => !fresh(t));
+  targets = targets.filter(fresh);
+  if (!targets.length) return send(env, job.chat_id, `ℹ️ Bài “${job.content?.title_line1 || job.id}” vừa đăng xong, em bỏ qua lần đăng trùng.`);
+  await kvSet(env, `pubrun:${job.id}`, JSON.stringify({ ...recent, ...Object.fromEntries(targets.map((t) => [t, Date.now()])) }));
+  if (dup.length) console.log("publish skip dup", job.id, dup.join(","));
   const out = [];
   if (await kvGet(env, `weekly:${job.id}`)) targets = targets.filter((t) => t === "fb");   // tổng hợp tuần: chỉ đăng Facebook
   const dry = env.DRY_RUN === "1";
@@ -885,6 +894,7 @@ async function runDue(env) {
     await kvDel(env, r.k);
     const job = await getJob(env, r.k.slice(6));
     if (!job || !job.content || !job.render) continue;
+    if (job.status === "published") continue;   // anh đã bấm đăng ngay trước giờ hẹn → không đăng lại
     await send(env, job.chat_id, `⏰ Đến giờ vàng – đang đăng: ${job.content.title_line1 || job.id}`);
     try { await publish(env, job, expandTargets(env, it.targets)); } catch (e) { await send(env, job.chat_id, `Đăng theo lịch bị lỗi: ${e.message}`); }
   }
