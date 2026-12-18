@@ -3,6 +3,7 @@
 //      → bản nháp → anh duyệt → cấp số, lưu kho Thư tư vấn, tự đồng bộ sang My THT (gửi email theo danh sách KH ở đó)
 //   🖼 Poster – đi tiếp luồng bản tin như cũ (duyệt rồi đăng các kênh)
 import "../public/templates.js";
+import { NOW_LOGO } from "./brand.js";
 import { claude, modelFor } from "./claude.js";
 import { AGENT_DOMAINS } from "./agent.js";
 import { viewer, same } from "./hub.js";
@@ -98,90 +99,71 @@ export function adviceSummary(a) {
   ].filter((x) => x !== "").join("\n");
 }
 
-// ---------------- 2. Thư tư vấn PDF (letterhead THT 2026) ----------------
-const LOGO = `<svg viewBox="0 0 561 498" class="sym" aria-label="THT"><path fill="#F7A933" fill-rule="evenodd" d="M0 0H561V498H0Z M73 54V444H488V54Z"/><rect fill="#F7A933" x="72" y="222" width="417" height="54"/><rect fill="#009A57" x="244" y="53" width="73" height="170"/><rect fill="#E0242B" x="244" y="275" width="73" height="170"/><polygon fill="#009A57" points="0,0 561,0 488,54 73,54"/><polygon fill="#E0242B" points="0,498 561,498 488,444 73,444"/></svg>`;
-
+// ---------------- 2. Thư tư vấn PDF (mẫu v1.6 – anh duyệt 18/12/2026) ----------------
+// Đầu thư: logo THT · PA Global (trái) + logo NOW Accounting (phải), vạch 3 màu THT mảnh. Chữ Arial 10,5pt canh đều.
+// Liên hệ TP.HCM + Đà Nẵng ở chân trang (lặp mọi trang). Cuối thư: đoạn miễn trừ → Trân trọng./. → TM. Công ty / GIÁM ĐỐC.
 const FONT = "Arial, 'Liberation Sans', Helvetica, sans-serif";
+export const LETTER_CSS = `@page{size:A4;margin:14mm 20mm 22mm 22mm}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:#fff}
+body{font-family:${FONT};font-size:10.5pt;line-height:1.45;color:#1a1a1a;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+p{text-align:justify;text-justify:inter-word;margin:0 0 4pt}
+.hd{display:flex;justify-content:space-between;align-items:center;padding-bottom:6pt}
+.hd .tht svg{height:15mm;width:auto;display:block}
+.hd .now img{height:13mm;width:13mm;display:block}
+.rule{display:flex;align-items:center;margin:1pt 0 12pt}.rule i{display:block;width:7mm;height:1.6pt}.rule span{flex:1;height:.5pt;background:#BFC6CE;margin-left:1.5mm}
+.meta{display:flex;justify-content:space-between;margin:2pt 0 12pt}.meta .d{font-style:italic}
+h1{text-align:center;font-size:14pt;font-weight:700;letter-spacing:.06em;margin-bottom:3pt}
+.vv{text-align:center;font-weight:700;font-size:10.5pt;margin:0 10mm 10pt;line-height:1.35}
+.to{margin-bottom:8pt}
+h2{font-size:10.5pt;letter-spacing:.02em;color:#002C54;font-weight:700;text-transform:uppercase;margin:8pt 0 3pt;break-after:avoid}
+h3{font-size:10.5pt;font-weight:700;font-style:italic;margin:6pt 0 3pt;break-after:avoid}
+ol.lst,ul.lst{margin:0 0 5pt 8mm}ol.lst li,ul.lst li{text-align:justify;margin-bottom:3pt}
+ul.dash{list-style:none;margin:0 0 5pt 0}ul.dash li{text-align:justify;padding-left:6mm;text-indent:-4mm;margin-bottom:3pt}ul.dash li:before{content:"– "}
+.note{border-left:2.2pt solid #77C043;background:#F4F7F2;padding:5pt 8pt;margin:5pt 0 6pt;break-inside:avoid}.note p:last-child{margin-bottom:0}
+table{width:100%;border-collapse:collapse;margin:3pt 0 6pt;font-size:9.8pt;line-height:1.35}
+th,td{border:.6pt solid #8A939C;padding:3pt 5pt;vertical-align:top;text-align:left}
+th{background:#E9EEF4;font-weight:700;text-align:center}tr{break-inside:avoid}td.c{text-align:center}
+.end{break-inside:avoid}.sign{display:flex;justify-content:flex-end;margin-top:8pt}
+.sign .r{text-align:center;min-width:78mm}.sign .r .t{font-weight:700}.sign .r .n{margin-top:22mm;font-weight:700}`;
 
-// Thư: chữ Arial 11pt, canh đều, không thu nhỏ chữ; dài thì sang trang 2 (tối đa 2 trang).
-// Letterhead ở đầu trang 1; chân trang (2 văn phòng + số trang) lặp ở mọi trang qua footerTemplate của PDF.
-export function letterHtml(env, a, meta) {
-  const d = vnNow();
+export const LETTER_DISCLAIMER = "không thay thế ý kiến tư vấn cho từng trường hợp cụ thể. Mọi trường hợp cụ thể, xin vui lòng liên hệ THT để được tư vấn chi tiết.";
+
+// Khung thư dùng chung cho mọi loại Thư tư vấn: body = HTML phần nội dung (đã escape)
+export function letterShell(env, { number, subject, body, source = "được tổng hợp từ các văn bản nêu trên", caveat = "" }) {
+  const d = vnNow(), dd = (n) => String(n).padStart(2, "0");
   const place = env.LETTER_PLACE || "Đà Nẵng";
   const title = env.LETTER_SIGNER_TITLE || "GIÁM ĐỐC";
   const name = env.LETTER_SIGNER_NAME || "";
-  const analysis = (a.analysis || []).map((x, i) => `<div class="pt"><div class="ph">${i + 1}. ${esc(x.heading)}</div><p>${esc(x.text)}</p></div>`).join("");
-  const basis = (a.legal_basis || []).map((b) => `<li>${esc(b.doc)}${b.article ? ` – ${esc(b.article)}` : ""}.</li>`).join("");
-  const recs = (a.recommendations || []).map((x) => `<li>${esc(x)}</li>`).join("");
-  return `<!doctype html><html lang="vi"><head><meta charset="utf-8">
-<style>
-@page{size:A4;margin:14mm 20mm 30mm 20mm}
-*{box-sizing:border-box}
-html,body{margin:0;padding:0;background:#fff}
-body{font-family:${FONT};font-size:11pt;line-height:1.5;color:#23272D;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-.hd{display:flex;justify-content:space-between;align-items:flex-start}
-.brand{display:flex;align-items:center;gap:4mm}
-.sym{height:17mm;width:auto;display:block}
-.wm{display:flex;flex-direction:column}
-.wm .t{font-size:30pt;font-weight:400;letter-spacing:.16em;line-height:1;margin-right:-.16em}
-.wm .rule{height:.6pt;background:#23272D;margin:1.6mm 0 1.2mm}
-.wm .s{font-size:6.6pt;letter-spacing:.14em}
-.co{text-align:right;font-size:8.6pt;line-height:1.55}
-.co b{font-size:9.2pt}
-.co i{color:#5B626B}.co span{color:#5B626B}
-.hr{height:.8pt;background:#23272D;margin:7mm 0 5mm}
-.meta{display:flex;justify-content:space-between;color:#5B626B}
-.vv{margin:5mm 0 0;font-size:12pt;font-weight:700;line-height:1.4;text-align:center;padding:0 8mm}
-.to{margin:5mm 0 3mm}
-.body{text-align:justify;hyphens:none}
-.body p{margin:0 0 2.6mm}
-.body h3{font-size:10pt;font-weight:700;letter-spacing:.08em;text-transform:uppercase;margin:5mm 0 2mm;padding-bottom:1mm;border-bottom:.6pt solid #23272D;page-break-after:avoid;break-after:avoid}
-.intro{background:#F6F5F2;padding:3mm 4mm;margin:0 0 0;border-bottom:1.6pt solid #F7A933}
-.intro p{margin:0 0 1.6mm}.intro p:last-child{margin:0}
-.pt{margin:0 0 2.6mm;break-inside:avoid;page-break-inside:avoid}
-.pt .ph{font-weight:700;margin-bottom:.6mm;page-break-after:avoid;break-after:avoid}
-.pt p{margin:0}
-.close{margin-top:3mm}
-.regards{margin-top:1.6mm;font-weight:700}
-.nn{font-size:9pt;line-height:1.45}
-.nn b{font-style:italic}
-.body ul{margin:0 0 2.4mm;padding-left:6mm}.body li{margin:0 0 1mm}
-.concl{margin:3mm 0 0;padding:0 0 1mm}
-.concl .ph{font-weight:700;margin-bottom:.6mm}
-.cav{color:#5B626B;font-style:italic;font-size:10pt}
-.sign{display:flex;justify-content:space-between;align-items:flex-start;margin-top:4mm;break-inside:avoid;page-break-inside:avoid}
-.sign .r{text-align:center;min-width:75mm}
-.sign .r .n{margin-top:20mm;font-weight:700}
-</style></head><body>
-  <div class="hd">
-    <div class="brand">${globalThis.THTTemplates.thtLogo(false, 58)}</div>
-    <div class="co"><b>CÔNG TY TNHH KIỂM TOÁN VÀ TƯ VẤN THT</b><br><i>THT Auditing &amp; Consulting Co., Ltd</i><br><span>thtaudit.com.vn</span></div>
-  </div>
-  <div class="hr"></div>
-  <div class="meta"><div>Số: ${esc(meta.number)}</div><div>${esc(place)}, ngày ${d.getUTCDate()} tháng ${d.getUTCMonth() + 1} năm ${d.getUTCFullYear()}</div></div>
-  <div class="vv">V/v: ${esc(a.subject)}</div>
-  <div class="to"><b>Kính gửi:</b> Quý Khách hàng.</div>
-  <div class="body">
-    <div class="intro">
-      <p>Công ty TNHH Kiểm toán và Tư vấn THT trân trọng cảm ơn Quý Khách hàng đã tin tưởng đồng hành.</p>
-      <p>${esc(a.question)}</p>
-      <p>THT xin gửi Quý Khách hàng một số lưu ý như sau:</p>
-    </div>
-    <div class="concl"><div class="ph">Kết luận</div><p>${esc(a.conclusion)}</p></div>
-    <h3>Nội dung tư vấn</h3>
-    ${analysis}
-    <h3>Căn cứ pháp lý</h3><ul>${basis}</ul>
-    ${recs ? `<h3>Khuyến nghị</h3><ul>${recs}</ul>` : ""}
-    ${a.caveat ? `<p class="cav">${esc(a.caveat)} Ý kiến căn cứ quy định có hiệu lực tại ngày lập thư.</p>` : ""}
-    <div class="close"><p>Nếu cần trao đổi thêm cho trường hợp cụ thể của doanh nghiệp mình, Quý Khách hàng vui lòng liên hệ THT.</p>
-    <p class="regards">Trân trọng./.</p></div>
-    <div class="sign">
-      <div class="nn"><b>Nơi nhận:</b><br>– Như trên;<br>– Lưu: VT, THT.</div>
-      <div class="r"><b>CÔNG TY TNHH KIỂM TOÁN VÀ TƯ VẤN THT</b><br>${esc(title)}<div class="n">${esc(name)}</div></div>
-    </div>
-  </div>
+  return `<!doctype html><html lang="vi"><head><meta charset="utf-8"><style>${LETTER_CSS}</style></head><body>
+<div class="hd"><div class="tht">${globalThis.THTTemplates.thtLogo(false, 58)}</div><div class="now"><img src="${NOW_LOGO}" alt="NOW Accounting"></div></div>
+<div class="rule"><i style="background:#FBB040"></i><i style="background:#00A651"></i><i style="background:#ED1C24"></i><span></span></div>
+<div class="meta"><div>Số: ${esc(number)}</div><div class="d">${esc(place)}, ngày ${dd(d.getUTCDate())} tháng ${dd(d.getUTCMonth() + 1)} năm ${d.getUTCFullYear()}</div></div>
+<h1>THƯ TƯ VẤN</h1>
+<div class="vv">V/v: ${esc(subject)}</div>
+<div class="to"><b>Kính gửi:</b> Quý Khách hàng.</div>
+${body}
+<p>${caveat ? esc(caveat.replace(/\s*\.?\s*$/, ". ")) : ""}Thư tư vấn mang tính thông tin chung, ${esc(source)}; ${LETTER_DISCLAIMER}</p>
+<div class="end"><p>Trân trọng./.</p>
+<div class="sign"><div class="r"><div class="t">TM. CÔNG TY TNHH KIỂM TOÁN<br>VÀ TƯ VẤN THT</div><div class="t">${esc(title)}</div><div class="n">${esc(name) || "&nbsp;"}</div></div></div></div>
 <script>(async function(){try{await document.fonts.ready}catch(e){}document.body.setAttribute('data-ready','1');})();</script>
 </body></html>`;
+}
+
+// Thư tư vấn định kỳ / theo câu hỏi (/tuvan): giữ cấu trúc cũ – Căn cứ pháp lý → Ý kiến tư vấn (kết luận + phân tích) → Khuyến nghị
+export function letterHtml(env, a, meta) {
+  const basis = (a.legal_basis || []).map((b, i, all) => `<li>${esc(b.article ? `${b.article} ${b.doc}` : b.doc)}${i < all.length - 1 ? ";" : "."}</li>`).join("");
+  const analysis = (a.analysis || []).map((x, i) => `<h3>${i + 1}. ${esc(x.heading)}</h3><p>${esc(x.text)}</p>`).join("");
+  const recs = (a.recommendations || []).map((x) => `<li>${esc(x)}</li>`).join("");
+  let n = 0; const R = () => ["I", "II", "III", "IV"][n++];
+  const body = `<p>Công ty TNHH Kiểm toán và Tư vấn THT (sau đây gọi là “THT”) trân trọng cảm ơn Quý Khách hàng đã tin tưởng sử dụng dịch vụ của THT trong thời gian qua.</p>
+<p>${esc(a.question)} THT trân trọng gửi Quý Khách hàng ý kiến tư vấn như sau:</p>
+${basis ? `<h2>${R()}. Căn cứ pháp lý</h2><ul class="dash">${basis}</ul>` : ""}
+<h2>${R()}. Ý kiến tư vấn</h2>
+<div class="note"><p><b>Kết luận:</b> ${esc(a.conclusion)}</p></div>
+${analysis}
+${recs ? `<h2>${R()}. Khuyến nghị của THT</h2><ol class="lst">${recs}</ol>` : ""}`;
+  return letterShell(env, { number: meta.number, subject: a.subject, body, caveat: a.caveat, source: "được lập căn cứ các văn bản nêu tại Mục I có hiệu lực tại ngày lập thư" });
 }
 
 // Chân trang lặp ở mọi trang (Chromium footerTemplate: chỉ dùng style nội dòng)
@@ -191,10 +173,12 @@ export const LETTER_FOOTER = `<div style="width:100%;padding:0 20mm;font-family:
 <div style="flex:1"><span style="display:inline-block;width:1mm;height:2.6mm;background:#009A57;margin-right:1.6mm;vertical-align:-0.3mm"></span><b style="color:#23272D;letter-spacing:.06em">TRỤ SỞ CHÍNH</b> <i>/ Head Office</i><br>25 Hoàng Hoa Thám, Phường Gia Định, TP. Hồ Chí Minh<br>T: +84 28 3517 8796 · E: tht@thtaudit.com.vn</div>
 <div style="flex:1"><span style="display:inline-block;width:1mm;height:2.6mm;background:#E0242B;margin-right:1.6mm;vertical-align:-0.3mm"></span><b style="color:#23272D;letter-spacing:.06em">CHI NHÁNH ĐÀ NẴNG</b> <i>/ Da Nang Branch</i><br>312 Lê Đại Hành, Phường Cẩm Lệ, TP. Đà Nẵng<br>T: +84 901 144 078 · E: danang@thtaudit.com.vn</div>
 </div></div>`;
+// Chân trang Thư tư vấn v1.6: vạch 3 màu + 2 văn phòng, số trang, website
+export const LETTER_FOOTER_V16 = `<div style="width:100%;padding:0 20mm 0 22mm;font-family:${FONT};font-size:7.2pt;line-height:1.5;color:#5B626B;-webkit-print-color-adjust:exact;print-color-adjust:exact"><div style="display:flex;align-items:center;margin-bottom:1.4mm"><div style="width:7mm;height:1.1pt;background:#FBB040"></div><div style="width:7mm;height:1.1pt;background:#00A651"></div><div style="width:7mm;height:1.1pt;background:#ED1C24"></div><div style="flex:1;height:.4pt;background:#BFC6CE;margin-left:1.5mm"></div></div><div style="display:flex;justify-content:space-between;gap:4mm"><span><b style="color:#002C54">Trụ sở TP.HCM</b> · 25 Hoàng Hoa Thám, P. Gia Định · (028) 3517 8796 · tht@thtaudit.com.vn</span><span>Trang <span class="pageNumber"></span>/<span class="totalPages"></span></span></div><div style="display:flex;justify-content:space-between;gap:4mm"><span><b style="color:#002C54">Chi nhánh Đà Nẵng</b> · 312 Lê Đại Hành, P. Cẩm Lệ · 0901 144 078 · danang@thtaudit.com.vn</span><span>www.thtaudit.com.vn</span></div></div>`;
 export const LETTER_PDF_OPTIONS = {
   format: "a4", printBackground: true, preferCSSPageSize: true,
-  displayHeaderFooter: true, headerTemplate: "<div></div>", footerTemplate: LETTER_FOOTER,
-  margin: { top: "14mm", right: "20mm", bottom: "30mm", left: "20mm" },
+  displayHeaderFooter: true, headerTemplate: "<div></div>", footerTemplate: LETTER_FOOTER_V16,
+  margin: { top: "14mm", right: "20mm", bottom: "22mm", left: "22mm" },
 };
 
 export async function htmlToPdf(env, html, pdfOptions = LETTER_PDF_OPTIONS) {
@@ -249,7 +233,8 @@ export async function saveLetter(env, letter, pdf) {
 export const letterKind = (l) => (typeof l.data === "string" ? JSON.parse(l.data || "{}") : l.data || {}).kind || "thu_tu_van";
 export const letterFileName = (l) => letterKind(l) === "chuyen_de"
   ? `THT_Cam-nang-Giam-doc_${l.number.replace(/\//g, "-")}.pdf`
-  : letterKind(l) === "diem_moi" ? `THT_Ban-tin-chuyen-sau_${l.number.replace(/\//g, "-")}.pdf` : `THT_Thu-tu-van_${l.number.replace(/\//g, "-")}.pdf`;
+  : letterKind(l) === "diem_moi" ? `THT_Ban-tin-chuyen-sau_${l.number.replace(/\//g, "-")}.pdf`
+  : letterKind(l) === "tong_hop_tuan" ? `THT_Thu-tu-van-tong-hop-tuan_${l.number.replace(/\//g, "-")}.pdf` : `THT_Thu-tu-van_${l.number.replace(/\//g, "-")}.pdf`;
 
 const b64 = (bytes) => { let bin = ""; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(bin); };
 
@@ -281,6 +266,10 @@ async function pushToMyTHT(env, letter, pdf) {
 // Tiêu đề + lời gửi email mẫu (My THT dùng khi gửi theo danh sách khách hàng)
 export function emailTemplate(l) {
   const vv = l.subject.charAt(0).toLowerCase() + l.subject.slice(1);
+  if (letterKind(l) === "tong_hop_tuan") return {
+    subject: `[THT] Thư tư vấn số ${l.number}: ${l.subject}`,
+    body: `Kính gửi Quý Khách hàng,\n\nCông ty TNHH Kiểm toán và Tư vấn THT trân trọng gửi Quý Khách hàng Thư tư vấn số ${l.number} (đính kèm): tổng hợp các tin pháp luật nổi bật trong tuần và lịch nộp báo cáo sắp đến hạn, để Ban Giám đốc và bộ phận kế toán chủ động sắp xếp thực hiện.\n\nMọi trường hợp cụ thể, Quý Khách hàng vui lòng phản hồi email này hoặc liên hệ THT để được tư vấn chi tiết.\n\nTrân trọng,\nCông ty TNHH Kiểm toán và Tư vấn THT\nTP.HCM: (028) 3517 8796 · Đà Nẵng: 0901 144 078\nthtaudit.com.vn`,
+  };
   if (letterKind(l) === "diem_moi") return {
     subject: `[THT] Bản tin chuyên sâu số ${l.number}: ${l.subject}`,
     body: `Kính gửi Quý Khách hàng,\n\nCông ty TNHH Kiểm toán và Tư vấn THT trân trọng gửi Quý Khách hàng Bản tin chuyên sâu số ${l.number} (đính kèm), tổng hợp các điểm mới đáng lưu ý, mốc áp dụng và danh sách việc cần làm dành cho Kế toán trưởng và Ban Giám đốc.\n\nNếu cần rà soát tác động cho trường hợp cụ thể của doanh nghiệp mình, Quý Khách hàng vui lòng phản hồi email này hoặc liên hệ THT.\n\nTrân trọng,\nCông ty TNHH Kiểm toán và Tư vấn THT\nthtaudit.com.vn`,
