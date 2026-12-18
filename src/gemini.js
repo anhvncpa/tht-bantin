@@ -126,3 +126,38 @@ Bản nháp: ${briefJson}`;
   const r = parseJson(text);
   return r && typeof r.score === "number" ? { key: "gemini", score: Math.max(1, Math.min(10, r.score)), verdict: r.verdict, issues: (r.issues || []).slice(0, 3), fixes: (r.fixes || []).slice(0, 3) } : null;
 }
+
+// ---------------- 4) Ý kiến độc lập cho văn bản dài ----------------
+// Dùng cho Thư tư vấn, Cẩm nang Giám đốc, Bản tin chuyên sâu, Thư tổng hợp tuần: Gemini đọc toàn văn như một kiểm toán viên độc lập,
+// tra Google Search, chỉ ra chỗ sai/thiếu/diễn đạt dễ hiểu nhầm. Chỗ "sai_phap_ly" → đưa vào "cần kiểm tra" để Claude tra lại và phân xử,
+// các góp ý khác hiện cho anh xem ở bản nháp (bấm ✏️ Sửa nếu đồng ý). Lỗi/không có khoá → bỏ qua.
+export async function expertOpinion(env, kind, text) {
+  if (!geminiOn(env) || !text) return null;
+  if (typeof text === "object") { const { uncertain, gemini: _g, verified, opinion, ...pub } = text; text = JSON.stringify(pub); } // chỉ gửi nội dung công bố, bỏ ghi chú nội bộ
+  const today = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+  const prompt = `Hôm nay ${today}. Bạn là kiểm toán viên, chuyên gia thuế – kế toán – lao động Việt Nam ĐỘC LẬP, soát bản nháp "${kind}" của Công ty Kiểm toán và Tư vấn THT trước khi gửi Kế toán trưởng và Giám đốc doanh nghiệp.
+Dùng Google Search (ưu tiên chinhphu.vn, vanban.chinhphu.vn, vbpl.vn, mof.gov.vn, gdt.gov.vn, baohiemxahoi.gov.vn, moh.gov.vn, moha.gov.vn, thuvienphapluat.vn) để kiểm tra và nêu tối đa 6 vấn đề quan trọng nhất:
+- "sai_phap_ly": số hiệu, điều khoản, hiệu lực, con số, thời hạn sai hoặc văn bản đã hết hiệu lực/bị thay thế;
+- "thieu": thiếu điều kiện, ngoại lệ, đối tượng hoặc thời hạn quan trọng khiến người đọc làm sai;
+- "dien_dat": câu chữ mơ hồ, dễ hiểu nhầm, không đúng văn phong văn bản tư vấn;
+- "rui_ro": khẳng định quá chắc chắn khi quy định còn chờ hướng dẫn.
+Không bắt lỗi theo sở thích. Không có vấn đề thì verdict = "dat", issues rỗng.
+Trả về DUY NHẤT một JSON: {"verdict": "dat" | "can_sua", "summary": "1–2 câu nhận xét chung", "issues": [{"type": "...", "detail": "...", "fix": "đề xuất sửa cụ thể", "source": "URL"}]}
+
+Bản nháp:
+${String(text).slice(0, 14000)}`;
+  const { text: out, sources } = await gemini(env, prompt, { search: true });
+  const r = parseJson(out);
+  if (!r || !Array.isArray(r.issues)) return null;
+  return { verdict: r.verdict === "dat" ? "dat" : "can_sua", summary: String(r.summary || ""), issues: r.issues.slice(0, 6).map((x) => ({ type: x.type, detail: String(x.detail || ""), fix: String(x.fix || ""), source: x.source || sources[0] || "" })) };
+}
+export const opinionToUncertain = (op) => (op?.issues || []).filter((x) => x.type === "sai_phap_ly")
+  .map((x) => `Gemini (ý kiến độc lập) cho rằng: ${x.detail}${x.fix ? ` – đề xuất: ${x.fix}` : ""}${x.source ? ` (${x.source})` : ""}`);
+export function opinionText(op) {
+  if (!op) return "";
+  const other = op.issues.filter((x) => x.type !== "sai_phap_ly");
+  const name = { thieu: "Thiếu", dien_dat: "Diễn đạt", rui_ro: "Rủi ro" };
+  return [`🔷 Ý kiến độc lập (Gemini): ${op.verdict === "dat" ? "đạt" : "cần xem lại"}${op.summary ? ` – ${op.summary}` : ""}`,
+    ...other.slice(0, 4).map((x) => `• ${name[x.type] || x.type}: ${x.detail}${x.fix ? ` → ${x.fix}` : ""}`),
+    other.length ? "(Đồng ý góp ý nào thì bấm ✏️ Sửa và nhắn lại cho em.)" : ""].filter(Boolean).join("\n");
+}
