@@ -25,6 +25,7 @@ import { posterQA, qaText, crossCheck, adviceFacts, mismatchesToUncertain, exper
 import { pageToken } from "./facebook.js";
 import { threadsToken } from "./social.js";
 import { tiktokPostRoutes, tiktokPostUrl, tiktokAudited } from "./tiktokpost.js";
+import { weekInfo, weeklySubject, weekBulletins, writeWeekly, reviseWeekly, cleanWeekly, weeklyFacts, weeklyHtml, weeklySummary } from "./weekly.js";
 import { writeDiemMoi, reviseDiemMoi, diemMoiFacts, finalizeDiemMoi, renderDiemMoi, nextDiemMoiNumber, diemMoiFileName, diemMoiCaption } from "./diemmoi.js";
 import { handbookOutline, outlineText, writeHandbook, reviseHandbook, handbookFacts, finalizeDoc, renderHandbook, nextHandbookNumber, handbookFileName, handbookCaption } from "./handbook_agent.js";
 
@@ -134,6 +135,8 @@ const hbAskKey = (chat, uid) => `hbask:${chat}:${uid}`;   // đang chờ anh nh�
 const hbFixKey = (chat, uid) => `hbfix:${chat}:${uid}`;   // đang chờ yêu cầu sửa dàn ý/bản nháp Cẩm nang ("<id>:outline|doc")
 const dmAskKey = (chat, uid) => `dmask:${chat}:${uid}`;   // đang chờ anh gửi file văn bản cho Bản tin chuyên sâu
 const dmFixKey = (chat, uid) => `dmfix:${chat}:${uid}`;   // đang chờ yêu cầu sửa Bản tin chuyên sâu ("<id>")
+const wkFixKey = (chat, uid) => `wkfix:${chat}:${uid}`;   // đang chờ yêu cầu sửa Thư tổng hợp tuần ("<id>")
+const wkDraftKb = (id) => keyboard([[["✅ Duyệt – cấp số, lưu My THT", `wk:${id}:ok`]], [["✏️ Sửa", `wk:${id}:ed`], ["❌ Huỷ", `wk:${id}:x`]]]);
 const dmDraftKb = (id) => keyboard([[["✅ Duyệt – cấp số, lưu My THT", `dm:${id}:ok`]], [["✏️ Sửa", `dm:${id}:ed`], ["❌ Huỷ", `dm:${id}:x`]]]);
 const hbOutlineKb = (id) => keyboard([[["✅ Duyệt dàn ý – viết bài", `hb:${id}:go`]], [["✏️ Sửa dàn ý", `hb:${id}:eo`], ["❌ Huỷ", `hb:${id}:x`]]]);
 const hbDraftKb = (id, theme) => keyboard([[["✅ Duyệt – cấp số, lưu My THT", `hb:${id}:ok`]], [["✏️ Sửa", `hb:${id}:ed`], [theme === "noir" ? "🎨 Mẫu trắng" : "🎨 Mẫu đen – vàng", `hb:${id}:th`], ["❌ Huỷ", `hb:${id}:x`]]]);
@@ -171,6 +174,10 @@ export async function handleUpdate(update, env) {
     if (!r) return send(env, chat, "Không có bài nào đang bị lỗi để soạn lại.");
     await send(env, chat, "🔁 Đang soạn lại bài bị lỗi gần nhất…");
     return env.JOBS.send({ type: "generate", jobId: r.id });
+  }
+  if (cmd === "/tuan" || cmd === "/tonghop") {
+    await send(env, chat, "🗞 Em soạn Thư tư vấn tổng hợp tuần này: gom bản tin trong tuần, tra lịch nộp báo cáo sắp đến hạn, cho Gemini duyệt độc lập (5–8 phút)…");
+    return env.JOBS.send({ type: "wk_start", chat, note: m.text.replace(/^\/\S+\s{0,}/, "").trim() });
   }
   if (cmd === "/diemmoi") {
     await kvSet(env, dmAskKey(chat, uid), "1");
@@ -262,6 +269,12 @@ export async function handleUpdate(update, env) {
     if (await kvGet(env, hbAskKey(chat, uid))) { await kvDel(env, hbAskKey(chat, uid)); return startHandbook(env, chat, m.text.trim()); }
     const rpEdit = await kvGet(env, `rpedit:${chat}:${uid}`);
     if (rpEdit) { await kvDel(env, `rpedit:${chat}:${uid}`); return replyButton(env, { ...engDeps(env), chat }, rpEdit, "ok", m.text.trim()); }
+    const wkFix = await kvGet(env, wkFixKey(chat, uid));
+    if (wkFix) {
+      await kvDel(env, wkFixKey(chat, uid));
+      await send(env, chat, "✏️ Đang sửa Thư tổng hợp tuần (1–3 phút)…");
+      return env.JOBS.send({ type: "wk_revise", id: wkFix, instruction: m.text.trim() });
+    }
     const dmFix = await kvGet(env, dmFixKey(chat, uid));
     if (dmFix) {
       await kvDel(env, dmFixKey(chat, uid));
@@ -320,6 +333,7 @@ async function onButton(q, env) {
   if (act === "av") return onAdviceButton(env, chat, uid, q, id, arg);
   if (act === "hb") return onHandbookButton(env, chat, uid, q, id, arg);
   if (act === "dm") return onDiemMoiButton(env, chat, uid, q, id, arg);
+  if (act === "wk") return onWeeklyButton(env, chat, uid, q, id, arg);
   if (act === "rp") {
     await tg(env, "editMessageReplyMarkup", { chat_id: chat, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } });
     if (arg === "ed") { await kvSet(env, `rpedit:${chat}:${uid}`, id); return send(env, chat, "✏️ Anh nhắn câu trả lời muốn đăng cho bình luận này."); }
@@ -417,6 +431,7 @@ export async function processTask(task, env) {
   if (task.type === "advise") return runAdvise(env, task.chat, task.q);
   if (task.type?.startsWith("hb_")) return runHandbookTask(env, task);
   if (task.type?.startsWith("dm_")) return runDiemMoiTask(env, task);
+  if (task.type?.startsWith("wk_")) return runWeeklyTask(env, task);
   if (task.type === "advletter") return makeAdviceLetter(env, task.advId, task.instruction);
   if (task.type === "advok") return approveAdviceLetter(env, task.advId);
   if (task.type === "autopub") return runAutoPublish(env, task.jobId, task.token);
@@ -834,6 +849,7 @@ export async function setupWebhook(url, env) {
     { command: "moi", description: "Bắt đầu bài mới" },
     { command: "bantin", description: "Bài mới (dùng trong nhóm)" },
     { command: "tuvan", description: "Hỏi 1 vấn đề → Thư tư vấn PDF + Poster" },
+    { command: "tuan", description: "Thư tư vấn tổng hợp tuần + lịch nộp báo cáo sắp đến hạn" },
     { command: "diemmoi", description: "Gửi Nghị định/Thông tư → Bản tin chuyên sâu điểm mới (PDF + ảnh)" },
     { command: "chuyende", description: "Cẩm nang Giám đốc 8–10 trang (PDF + ảnh Facebook)" },
     { command: "ruiro", description: "Tập mới chuỗi video Rủi ro thuế theo ngành" },
@@ -1623,10 +1639,13 @@ const HELP_TEXT = (env, group) => [
   "• /diemmoi rồi gửi Nghị định/Thông tư → Bản tin chuyên sâu cho Kế toán trưởng & Giám đốc (PDF nhiều trang + 6–8 ảnh).",
   "• /chuyende <chủ đề> → Cẩm nang Giám đốc 8–10 trang (duyệt dàn ý trước).",
   "• /tuvan <câu hỏi> → Thư tư vấn PDF (+ poster nếu anh muốn).",
+  "• /tuan → Thư tư vấn tổng hợp tuần (tin nổi bật + lịch nộp báo cáo sắp đến hạn). Thứ Bảy 6:00 em tự soạn.",
   "• /ruiro → tập mới chuỗi video Rủi ro thuế theo ngành (có giọng đọc).",
   "",
   "🤖 AGENT TỰ ĐỘNG",
   "• Mỗi sáng 6:00 tự chọn 1 bài tốt nhất; bản nháp không duyệt sau 30 phút thì tự duyệt.",
+  "• Thứ Bảy 6:00: bản nháp Thư tổng hợp tuần gửi anh duyệt (không tự duyệt).",
+  "• Thư tư vấn, Cẩm nang, Bản tin chuyên sâu, Thư tuần đều qua Gemini kiểm tra số liệu + ý kiến độc lập, Claude tra lại điểm lệch.",
   "• /quet tìm văn bản mới ngay · /video tìm video chính sách · /xuhuong xu hướng tuần · /kehoach kế hoạch tuần.",
   "",
   "📊 THEO DÕI & SỬA",
@@ -1748,4 +1767,108 @@ async function dmDraft(env, r, revised = false) {
   ].filter(Boolean).join("\n\n");
   await hubEvent(env, { run: `dm-${r.id}`, step: "review", status: "waiting", title: `Bản nháp Bản tin chuyên sâu: ${doc.title} – chờ anh duyệt` });
   return send(env, r.chat, lines, dmDraftKb(r.id));
+}
+
+// ---------------- Thư tư vấn tổng hợp tuần (/tuan, tự soạn Thứ Bảy 6:00): bản nháp → anh duyệt → cấp số → My THT (gửi email khách hàng) ----------------
+const wkGet = async (env, id) => JSON.parse((await kvGet(env, `wk:${id}`)) || "null");
+const wkSave = (env, r) => kvSet(env, `wk:${r.id}`, JSON.stringify(r));
+const wkPublic = (r) => ({ subject: r.subject, news: r.doc.news, deadlines: r.doc.deadlines, recommendations: r.doc.recommendations });
+
+async function onWeeklyButton(env, chat, uid, q, id, arg) {
+  const r = await wkGet(env, id);
+  if (!r) return send(env, chat, "Thư tuần này đã hết hạn, gõ /tuan để soạn lại.");
+  const clearKb = () => tg(env, "editMessageReplyMarkup", { chat_id: chat, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } });
+  if (arg === "x") { await clearKb(); r.status = "dropped"; await wkSave(env, r); return send(env, chat, "❌ Đã huỷ bản nháp Thư tổng hợp tuần (không lưu My THT)."); }
+  if (arg === "ed") { await kvSet(env, wkFixKey(chat, uid), id); return send(env, chat, "Anh nhắn yêu cầu sửa (vd: “bỏ tin 4”, “thêm hạn báo cáo thống kê”, “rút gọn khuyến nghị 2”)."); }
+  if (arg === "go") { await clearKb(); await send(env, chat, "🔁 Đang soạn lại…"); return env.JOBS.send({ type: "wk_write", id }); }
+  if (arg === "ok") {
+    if (r.status === "approved") return send(env, chat, `Thư này đã duyệt (số ${r.number}).`);
+    await clearKb(); await send(env, chat, "✅ Đang cấp số, dựng bản chính thức và lưu vào My THT…");
+    return env.JOBS.send({ type: "wk_ok", id });
+  }
+}
+
+async function wkReview(env, r) {
+  const verified = [];
+  let d = r.doc;
+  try { const g = await crossCheck(env, weeklyFacts(d)); if (Array.isArray(g)) d.uncertain = [...(d.uncertain || []), ...mismatchesToUncertain(g)]; } catch (_) {}
+  try { const op = await expertOpinion(env, "Thư tư vấn tổng hợp tuần (tin pháp luật + lịch nộp báo cáo)", wkPublic(r)); r.opinion = op || null; if (op) d.uncertain = [...(d.uncertain || []), ...opinionToUncertain(op)]; } catch (_) {}
+  if (d.uncertain?.length && env.COUNCIL_ENABLED !== "0") {
+    try {
+      const checks = await verifyUncertain(env, d.uncertain, r.subject);
+      const fixes = checks.filter((c) => c.status === "corrected" && c.fix).map((c) => `Sửa thông tin: ${c.fix}`);
+      if (fixes.length) { try { d = await reviseWeekly(env, d, fixes.join("\n")); } catch (_) {} }
+      d.uncertain = checks.filter((c) => c.status === "unresolved").map((c) => c.item);
+      checks.filter((c) => c.status !== "unresolved").forEach((c) => verified.push(`${c.status === "corrected" ? "✏️ đã sửa" : "✅ đã xác nhận"}: ${c.item}`));
+    } catch (_) {}
+  }
+  r.doc = d; r.verified = verified;
+}
+
+async function runWeeklyTask(env, task) {
+  if (task.type === "wk_start") {
+    if (task.auto && env.WEEKLY_ENABLED === "0") return;
+    const chat = task.chat || agentChat(env);
+    if (!chat) return;
+    const w = weekInfo();
+    if (task.auto) {
+      const first = await env.DB.prepare("INSERT INTO kv (k, v) VALUES (?, '1') ON CONFLICT(k) DO NOTHING").bind(`wkauto:${w.key}`).run();
+      if (!first.meta?.changes) return;   // tuần này đã tự soạn rồi
+      await send(env, chat, "🗞 Thứ Bảy: em bắt đầu soạn Thư tư vấn tổng hợp tuần (5–8 phút), xong gửi bản nháp anh duyệt.");
+    }
+    const id = "wk" + crypto.randomUUID().slice(0, 6);
+    await wkSave(env, { id, chat, week: w, subject: weeklySubject(w), note: task.note || "", status: "writing", created_at: new Date().toISOString() });
+    await hubEvent(env, { run: `wk-${id}`, step: "draft", status: "start", runTitle: `Thư tổng hợp tuần ${w.from} → ${w.to}`, title: "Gom bản tin trong tuần, tra lịch nộp báo cáo" });
+    task = { type: "wk_write", id };
+  }
+  const r = await wkGet(env, task.id);
+  if (!r || r.status === "dropped") return;
+  const RUN = `wk-${r.id}`;
+  env = { ...env, HUB_RUN: RUN };
+  try {
+    if (task.type === "wk_write") {
+      const bulletins = await weekBulletins(env, r.week);
+      r.doc = await writeWeekly(env, r.week, bulletins, r.note);
+      r.bulletins = bulletins.length;
+      await wkReview(env, r);
+      r.status = "draft"; await wkSave(env, r);
+      return wkDraft(env, r);
+    }
+    if (task.type === "wk_revise") {
+      r.doc = await reviseWeekly(env, r.doc, task.instruction);
+      try { r.opinion = (await expertOpinion(env, "Thư tư vấn tổng hợp tuần (tin pháp luật + lịch nộp báo cáo)", wkPublic(r))) || null; } catch (_) {}
+      r.status = "draft"; await wkSave(env, r);
+      return wkDraft(env, r, true);
+    }
+    if (task.type === "wk_ok") {
+      r.doc = cleanWeekly(r.doc);   // ngày duyệt muộn: bỏ hạn vừa qua
+      r.number = r.number || (await nextLetterNumber(env, kvGet, kvSet));
+      const pdf = await htmlToPdf(env, weeklyHtml(env, r.doc, { number: r.number, subject: r.subject }));
+      const letter = { id: r.id, number: r.number, subject: r.subject, question: "Tổng hợp tin pháp luật nổi bật trong tuần và lịch nộp báo cáo sắp đến hạn", created_at: r.created_at, approved_at: new Date().toISOString(),
+        data: { kind: "tong_hop_tuan", conclusion: r.doc.news.map((n) => n.head).join(" "), key_points: r.doc.news.map((n) => n.head), recommendations: r.doc.recommendations, legal_basis: [] } };
+      await saveLetter(env, letter, pdf);
+      const mytht = await syncLetter(env, letter, pdf);
+      r.status = "approved"; r.approved_at = letter.approved_at; await wkSave(env, r);
+      await sendDocument(env, r.chat, pdf, letterFileName(letter), "application/pdf", `✅ Thư tư vấn số ${r.number} (đã duyệt)\nV/v: ${r.subject}\n📁 ${mytht}\nGửi email khách hàng: mở My THT → Thư tư vấn (đã có sẵn tiêu đề và lời gửi).`);
+      return hubEvent(env, { run: RUN, step: "publish", status: /lỗi|chưa/.test(mytht) ? "info" : "done", title: `Duyệt Thư tuần ${r.number}`, detail: mytht });
+    }
+  } catch (e) {
+    await hubEvent(env, { run: RUN, step: task.type, status: "error", title: `Thư tổng hợp tuần lỗi: ${e.message}` });
+    const retry = { wk_write: "go", wk_revise: "ed", wk_ok: "ok" }[task.type];
+    return send(env, r.chat, `🗞 Thư tổng hợp tuần bị lỗi ở bước ${task.type.replace("wk_", "")}: ${e.message}`, retry ? keyboard([[["🔁 Thử lại", `wk:${r.id}:${retry}`]]]) : {});
+  }
+}
+
+async function wkDraft(env, r, revised = false) {
+  const y = new Date(Date.now() + 7 * 3600e3).getUTCFullYear();
+  const pdf = await htmlToPdf(env, weeklyHtml(env, r.doc, { number: `……/${y}/THT-TV (bản nháp)`, subject: r.subject }));
+  await sendDocument(env, r.chat, pdf, `NHAP_Thu-tu-van-tong-hop-tuan_${r.week.from}.pdf`, "application/pdf", `📝 BẢN NHÁP Thư tổng hợp tuần${revised ? " (đã sửa)" : ""}\nTừ ${r.bulletins ?? "?"} bản tin trong tuần`);
+  const lines = [
+    weeklySummary(r.doc, r.subject),
+    r.verified?.length ? `🔎 Em đã tự kiểm tra:\n${r.verified.slice(0, 6).map((x) => `• ${x}`).join("\n")}` : "",
+    opinionText(r.opinion),
+    r.doc.uncertain?.length ? `❓ Cần anh xem:\n${r.doc.uncertain.slice(0, 6).map((x) => `• ${x}`).join("\n")}` : "✅ Không còn điểm nào em chưa xác nhận được.",
+  ].filter(Boolean).join("\n\n");
+  await hubEvent(env, { run: `wk-${r.id}`, step: "review", status: "waiting", title: `Bản nháp Thư tổng hợp tuần – chờ anh duyệt` });
+  return send(env, r.chat, lines.slice(0, 4000), wkDraftKb(r.id));
 }
