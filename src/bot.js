@@ -25,6 +25,7 @@ import { posterQA, qaText, crossCheck, adviceFacts, mismatchesToUncertain } from
 import { pageToken } from "./facebook.js";
 import { threadsToken } from "./social.js";
 import { tiktokPostRoutes, tiktokPostUrl, tiktokAudited } from "./tiktokpost.js";
+import { writeDiemMoi, reviseDiemMoi, diemMoiFacts, finalizeDiemMoi, renderDiemMoi, nextDiemMoiNumber, diemMoiFileName, diemMoiCaption } from "./diemmoi.js";
 import { handbookOutline, outlineText, writeHandbook, reviseHandbook, handbookFacts, finalizeDoc, renderHandbook, nextHandbookNumber, handbookFileName, handbookCaption } from "./handbook_agent.js";
 
 // Kênh đăng: "all" = bài ảnh/chữ, "allv" = kèm các kênh video (dựng trên GitHub Actions)
@@ -131,6 +132,9 @@ const askKey = (chat, uid) => `ask:${chat}:${uid}`;     // đang chờ anh nhắ
 const reviseKey = (chat, uid) => `advfix:${chat}:${uid}`; // đang chờ anh nhắn yêu cầu sửa thư
 const hbAskKey = (chat, uid) => `hbask:${chat}:${uid}`;   // đang chờ anh nhắn chủ đề Cẩm nang
 const hbFixKey = (chat, uid) => `hbfix:${chat}:${uid}`;   // đang chờ yêu cầu sửa dàn ý/bản nháp Cẩm nang ("<id>:outline|doc")
+const dmAskKey = (chat, uid) => `dmask:${chat}:${uid}`;   // đang chờ anh gửi file văn bản cho Bản tin chuyên sâu
+const dmFixKey = (chat, uid) => `dmfix:${chat}:${uid}`;   // đang chờ yêu cầu sửa Bản tin chuyên sâu ("<id>")
+const dmDraftKb = (id) => keyboard([[["✅ Duyệt – cấp số, lưu My THT", `dm:${id}:ok`]], [["✏️ Sửa", `dm:${id}:ed`], ["❌ Huỷ", `dm:${id}:x`]]]);
 const hbOutlineKb = (id) => keyboard([[["✅ Duyệt dàn ý – viết bài", `hb:${id}:go`]], [["✏️ Sửa dàn ý", `hb:${id}:eo`], ["❌ Huỷ", `hb:${id}:x`]]]);
 const hbDraftKb = (id, theme) => keyboard([[["✅ Duyệt – cấp số, lưu My THT", `hb:${id}:ok`]], [["✏️ Sửa", `hb:${id}:ed`], [theme === "noir" ? "🎨 Mẫu trắng" : "🎨 Mẫu đen – vàng", `hb:${id}:th`], ["❌ Huỷ", `hb:${id}:x`]]]);
 // Bước 1 – chọn đầu ra; bước 2 – duyệt bản nháp thư
@@ -156,17 +160,7 @@ export async function handleUpdate(update, env) {
     if (cmd === "/start" && !group) await send(env, chat, `Bot nội bộ THT. ID Telegram của anh/chị: ${uid}`);
     return;
   }
-  if (cmd === "/start" || cmd === "/help") {
-    return send(env, chat, "Gửi văn bản mới (Word, Excel, PDF hoặc ảnh chụp). Em soạn bản tin, anh chọn mẫu và số trang, xem trước rồi bấm đăng. " +
-      "Thư tư vấn gửi khách chỉ làm khi anh bấm ✉️ Thư tư vấn rồi chọn dạng (text, Word VI, VI–EN, VI–ZH phồn/giản, cả 4).\n" +
-      "• Chú thích kèm file = ghi chú cho em. Có đường link trong chú thích → mã QR trỏ tới link đó.\n" +
-      "• Dán link video chính sách (Facebook, YouTube, Báo Chính phủ…) kèm 1–2 câu video nói gì → em soạn bài chia sẻ có ghi nguồn + video tóm tắt cho TikTok.\n" +
-      "• Agent: mỗi sáng tự chọn 1 bài tốt nhất (chỉ tiêu mặc định 7 bài FB + 4 video/tuần); Chủ nhật tự đánh giá, gửi báo cáo + kế hoạch tuần tới.\n" +
-      "• Gửi nhiều ảnh cùng lúc (album) = 1 bài. Gửi thêm ảnh sau đó vẫn cộng vào bài đang làm; muốn sang bài khác gõ /moi.\n" +
-      "• Poster mặc định song ngữ Việt – Anh, bài Facebook có phần English below. Bấm 🌐 VI⇄EN để đổi sang chỉ tiếng Việt.\n" +
-      (group ? "• Trong nhóm bot: gửi file/ảnh là bot nhận luôn. Ghi chú thêm: trả lời (reply) tin nhắn của bot.\n" : "") +
-      `Lệnh: /moi bài mới · /bantin (nhóm) · /quet Agent tìm tin mới · /video tìm video chính sách · /ruiro tập mới chuỗi Rủi ro thuế theo ngành · /kehoach kế hoạch tuần · /xuhuong xu hướng tuần · /baocao báo cáo fanpage · /tuvan hỏi một vấn đề → Thư tư vấn PDF + Poster · /chuyende Cẩm nang Giám đốc 8–10 trang · /lich lịch đăng · /danglai đăng lại bài gần nhất · /soanlai soạn lại bài lỗi · /id xem ID${env.DRY_RUN === "1" ? "\n⚠️ Đang CHẾ ĐỘ THỬ (không đăng thật)" : ""}`);
-  }
+  if (cmd === "/start" || cmd === "/help") return send(env, chat, HELP_TEXT(env, group));
   if (cmd === "/quet") {
     await send(env, chat, "🤖 Đang quét các trang Cục Thuế, Bộ Tài chính, VACPA, Chính phủ… (2–4 phút)");
     return env.JOBS.send({ type: "scout", chat, manual: true });
@@ -177,6 +171,10 @@ export async function handleUpdate(update, env) {
     if (!r) return send(env, chat, "Không có bài nào đang bị lỗi để soạn lại.");
     await send(env, chat, "🔁 Đang soạn lại bài bị lỗi gần nhất…");
     return env.JOBS.send({ type: "generate", jobId: r.id });
+  }
+  if (cmd === "/diemmoi") {
+    await kvSet(env, dmAskKey(chat, uid), "1");
+    return send(env, chat, "📑 Bản tin chuyên sâu – Điểm mới văn bản.\nAnh gửi file Nghị định / Thông tư (PDF, Word hoặc ảnh chụp; nhiều file thì gửi liền nhau). Chú thích kèm file = ghi chú cho em, vd “tập trung phần ưu đãi thuế”.");
   }
   if (cmd === "/chuyende" || cmd === "/camnang") {
     const t = m.text.replace(/^\/\S+\s*/, "").trim();
@@ -221,6 +219,11 @@ export async function handleUpdate(update, env) {
 
   const doc = m.document, photo = m.photo?.[m.photo.length - 1];
   if (doc || photo) {
+    // Bản tin chuyên sâu: sau /diemmoi, hoặc gửi file kèm chú thích /diemmoi
+    if (captionCmd === "/diemmoi" || (await kvGet(env, dmAskKey(chat, uid)))) {
+      const f = doc ? { file_id: doc.file_id, name: doc.file_name || "file", mime: doc.mime_type || "" } : { file_id: photo.file_id, name: `anh${m.message_id}.jpg`, mime: "image/jpeg" };
+      return collectDiemMoi(env, chat, uid, m, { ...f, caption: (m.caption || "").replace(/^\/diemmoi(@\w+)?/i, "").trim() });
+    }
     // Nhóm bot riêng (TG_ALLOWED_CHATS): người được phép gửi file/ảnh là bot nhận luôn, không cần /moi.
     // Nhóm khác (không khai báo) vẫn cần /moi hoặc chú thích /bantin như trước.
     if (group && !list(env.TG_ALLOWED_CHATS).includes(String(chat))) {
@@ -259,6 +262,12 @@ export async function handleUpdate(update, env) {
     if (await kvGet(env, hbAskKey(chat, uid))) { await kvDel(env, hbAskKey(chat, uid)); return startHandbook(env, chat, m.text.trim()); }
     const rpEdit = await kvGet(env, `rpedit:${chat}:${uid}`);
     if (rpEdit) { await kvDel(env, `rpedit:${chat}:${uid}`); return replyButton(env, { ...engDeps(env), chat }, rpEdit, "ok", m.text.trim()); }
+    const dmFix = await kvGet(env, dmFixKey(chat, uid));
+    if (dmFix) {
+      await kvDel(env, dmFixKey(chat, uid));
+      await send(env, chat, "✏️ Đang sửa Bản tin chuyên sâu (3–5 phút)…");
+      return env.JOBS.send({ type: "dm_revise", id: dmFix, instruction: m.text.trim() });
+    }
     const hbFix = await kvGet(env, hbFixKey(chat, uid));
     if (hbFix) {
       await kvDel(env, hbFixKey(chat, uid));
@@ -310,6 +319,7 @@ async function onButton(q, env) {
   if (act === "ip") return pickIdeas(env, chat, q, arg);
   if (act === "av") return onAdviceButton(env, chat, uid, q, id, arg);
   if (act === "hb") return onHandbookButton(env, chat, uid, q, id, arg);
+  if (act === "dm") return onDiemMoiButton(env, chat, uid, q, id, arg);
   if (act === "rp") {
     await tg(env, "editMessageReplyMarkup", { chat_id: chat, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } });
     if (arg === "ed") { await kvSet(env, `rpedit:${chat}:${uid}`, id); return send(env, chat, "✏️ Anh nhắn câu trả lời muốn đăng cho bình luận này."); }
@@ -406,6 +416,7 @@ export async function processTask(task, env) {
   if (task.type === "trends") return runTrends(env, task.chat, task.thenPlan);
   if (task.type === "advise") return runAdvise(env, task.chat, task.q);
   if (task.type?.startsWith("hb_")) return runHandbookTask(env, task);
+  if (task.type?.startsWith("dm_")) return runDiemMoiTask(env, task);
   if (task.type === "advletter") return makeAdviceLetter(env, task.advId, task.instruction);
   if (task.type === "advok") return approveAdviceLetter(env, task.advId);
   if (task.type === "autopub") return runAutoPublish(env, task.jobId, task.token);
@@ -814,7 +825,13 @@ export async function setupWebhook(url, env) {
     { command: "moi", description: "Bắt đầu bài mới" },
     { command: "bantin", description: "Bài mới (dùng trong nhóm)" },
     { command: "tuvan", description: "Hỏi 1 vấn đề → Thư tư vấn PDF + Poster" },
+    { command: "diemmoi", description: "Gửi Nghị định/Thông tư → Bản tin chuyên sâu điểm mới (PDF + ảnh)" },
     { command: "chuyende", description: "Cẩm nang Giám đốc 8–10 trang (PDF + ảnh Facebook)" },
+    { command: "ruiro", description: "Tập mới chuỗi video Rủi ro thuế theo ngành" },
+    { command: "quet", description: "Agent tìm tin văn bản mới ngay" },
+    { command: "video", description: "Tìm video chính sách mới" },
+    { command: "lich", description: "Xem lịch đăng" },
+    { command: "soanlai", description: "Soạn lại bài bị lỗi gần nhất" },
     { command: "danglai", description: "Đăng lại bài gần nhất lên kênh bị lỗi" },
     { command: "xuhuong", description: "Nghiên cứu xu hướng tuần" },
     { command: "kehoach", description: "Kế hoạch nội dung tuần" },
@@ -1581,4 +1598,139 @@ async function hbDraft(env, r, revised = false) {
   ].filter(Boolean).join("\n\n");
   await hubEvent(env, { run: `hb-${r.id}`, step: "review", status: "waiting", title: `Bản nháp Cẩm nang: ${doc.title} – chờ anh duyệt` });
   return send(env, r.chat, lines, hbDraftKb(r.id, r.theme));
+}
+
+// ---------------- Hướng dẫn gọn (/start, /help) ----------------
+const HELP_TEXT = (env, group) => [
+  "📋 CÔNG CỤ BOT THT – gõ lệnh hoặc chọn trong nút Menu",
+  "",
+  "✍️ SOẠN BÀI",
+  "• Gửi file/ảnh văn bản (hoặc /moi rồi gửi) → poster bản tin 1–2 trang + bài Facebook. Chú thích kèm file = ghi chú cho em.",
+  "• Dán link video chính sách + 1–2 câu → bài chia sẻ có ghi nguồn + video TikTok.",
+  "• /diemmoi rồi gửi Nghị định/Thông tư → Bản tin chuyên sâu cho Kế toán trưởng & Giám đốc (PDF nhiều trang + 6–8 ảnh).",
+  "• /chuyende <chủ đề> → Cẩm nang Giám đốc 8–10 trang (duyệt dàn ý trước).",
+  "• /tuvan <câu hỏi> → Thư tư vấn PDF (+ poster nếu anh muốn).",
+  "• /ruiro → tập mới chuỗi video Rủi ro thuế theo ngành (có giọng đọc).",
+  "",
+  "🤖 AGENT TỰ ĐỘNG",
+  "• Mỗi sáng 6:00 tự chọn 1 bài tốt nhất; bản nháp không duyệt sau 30 phút thì tự duyệt.",
+  "• /quet tìm văn bản mới ngay · /video tìm video chính sách · /xuhuong xu hướng tuần · /kehoach kế hoạch tuần.",
+  "",
+  "📊 THEO DÕI & SỬA",
+  "• /lich lịch đăng · /baocao số liệu fanpage · /danglai đăng lại bài gần nhất lên kênh lỗi · /soanlai soạn lại bài lỗi · /tiktokpage link đăng TikTok · /id xem ID.",
+  group ? "\n• Trong nhóm: gửi file là bot nhận; ghi chú thêm thì trả lời (reply) tin của bot." : "",
+  env.DRY_RUN === "1" ? "\n⚠️ Đang CHẾ ĐỘ THỬ (không đăng thật)" : "",
+].filter((x) => x !== "").join("\n");
+
+// ---------------- Bản tin chuyên sâu (/diemmoi): file → bản nháp → duyệt → My THT → Facebook ----------------
+const dmGet = async (env, id) => JSON.parse((await kvGet(env, `dm:${id}`)) || "null");
+const dmSave = (env, r) => kvSet(env, `dm:${r.id}`, JSON.stringify(r));
+
+// Gom file: mỗi file 1 dòng riêng (album gửi gần như đồng thời), file đầu hẹn bắt đầu sau 15 giây
+async function collectDiemMoi(env, chat, uid, m, file) {
+  await kvSet(env, `dmf:${chat}:${String(m.message_id).padStart(12, "0")}`, JSON.stringify(file));
+  const first = await env.DB.prepare("INSERT INTO kv (k, v) VALUES (?, '1') ON CONFLICT(k) DO NOTHING").bind(`dmq:${chat}`).run();
+  if (!first.meta?.changes) return;
+  await env.JOBS.send({ type: "dm_start", chat, uid }, { delaySeconds: 15 });
+  return send(env, chat, "📑 Đã nhận văn bản. Gửi thêm phụ lục trong 15 giây nếu có, sau đó em bắt đầu đọc toàn văn và soạn Bản tin chuyên sâu.");
+}
+
+async function onDiemMoiButton(env, chat, uid, q, id, arg) {
+  const r = await dmGet(env, id);
+  if (!r) return send(env, chat, "Bản tin này đã hết hạn, gõ /diemmoi để làm mới.");
+  const clearKb = () => tg(env, "editMessageReplyMarkup", { chat_id: chat, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } });
+  if (arg === "x") { await clearKb(); r.status = "dropped"; await dmSave(env, r); return send(env, chat, "❌ Đã huỷ Bản tin này."); }
+  if (arg === "ed") { await kvSet(env, dmFixKey(chat, uid), id); return send(env, chat, "Anh nhắn yêu cầu sửa (vd: “thêm ví dụ ở phần B”, “bỏ dòng 3 bảng phần A”, “sửa mốc 01/7 thành …”)."); }
+  if (arg === "go") { await clearKb(); await send(env, chat, "🔁 Đang soạn lại…"); return env.JOBS.send({ type: "dm_write", id }); }
+  if (arg === "ok") { if (r.status === "approved") return send(env, chat, `Bản tin này đã duyệt (số ${r.number}).`); await clearKb(); await send(env, chat, "✅ Đang cấp số, dựng bản chính thức và lưu vào My THT…"); return env.JOBS.send({ type: "dm_ok", id }); }
+  if (arg === "fb") { if (r.fb) return send(env, chat, `Đã đăng Facebook rồi: ${r.fb}`); await clearKb(); await send(env, chat, "📑 Đang đăng album ảnh lên Facebook…"); return env.JOBS.send({ type: "dm_fb", id }); }
+}
+
+async function runDiemMoiTask(env, task) {
+  if (task.type === "dm_start") {
+    const rows = (await env.DB.prepare("SELECT k, v FROM kv WHERE k LIKE ? ORDER BY k").bind(`dmf:${task.chat}:%`).all()).results || [];
+    for (const x of rows) await kvDel(env, x.k);
+    await kvDel(env, `dmq:${task.chat}`); if (task.uid) await kvDel(env, dmAskKey(task.chat, task.uid));
+    if (!rows.length) return;
+    const files = rows.map((x) => JSON.parse(x.v));
+    const id = "bt" + crypto.randomUUID().slice(0, 6);
+    await dmSave(env, { id, chat: task.chat, files, note: files.map((f) => f.caption).filter(Boolean).join("\n"), status: "writing", created_at: new Date().toISOString() });
+    await hubEvent(env, { run: `dm-${id}`, step: "draft", status: "start", runTitle: `Bản tin chuyên sâu: ${files.map((f) => f.name).join(", ").slice(0, 80)}`, title: "Đọc toàn văn và soạn" });
+    await send(env, task.chat, `📑 Đang đọc toàn văn ${files.length} file, tra quy định cũ để so sánh và kiểm tra số liệu (khoảng 5–8 phút)…`);
+    task = { type: "dm_write", id };
+  }
+  const r = await dmGet(env, task.id);
+  if (!r || r.status === "dropped") return;
+  const RUN = `dm-${r.id}`;
+  env = { ...env, HUB_RUN: RUN };
+  try {
+    if (task.type === "dm_write") {
+      const parts = [];
+      for (const f of r.files) { const buf = await download(env, f.file_id); parts.push((await readBuffer(f.name, f.mime, buf)).part); }
+      let d = await writeDiemMoi(env, parts, r.note);
+      const verified = [];
+      try { const g = await crossCheck(env, diemMoiFacts(d)); if (Array.isArray(g)) d.uncertain = [...(d.uncertain || []), ...mismatchesToUncertain(g)]; } catch (_) {}
+      if (d.uncertain?.length && env.COUNCIL_ENABLED !== "0") {
+        try {
+          const checks = await verifyUncertain(env, d.uncertain, d.title);
+          const fixes = checks.filter((c) => c.status === "corrected" && c.fix).map((c) => `Sửa thông tin: ${c.fix}`);
+          if (fixes.length) { try { d = { ...d, ...(await reviseDiemMoi(env, d, fixes.join("\n"))) }; } catch (_) {} }
+          d.uncertain = checks.filter((c) => c.status === "unresolved").map((c) => c.item);
+          checks.filter((c) => c.status !== "unresolved").forEach((c) => verified.push(`${c.status === "corrected" ? "✏️ đã sửa" : "✅ đã xác nhận"}: ${c.item}`));
+        } catch (_) {}
+      }
+      r.doc = d; r.verified = verified; r.status = "draft"; await dmSave(env, r);
+      return dmDraft(env, r);
+    }
+    if (task.type === "dm_revise") {
+      r.doc = { ...r.doc, ...(await reviseDiemMoi(env, r.doc, task.instruction)) }; r.status = "draft"; await dmSave(env, r);
+      return dmDraft(env, r, true);
+    }
+    if (task.type === "dm_ok") {
+      if (!r.number) Object.assign(r, await nextDiemMoiNumber(env, kvGet, kvSet));
+      const doc = finalizeDiemMoi(env, r.doc, { number: r.number, issue: r.issue });
+      const { pdf } = await renderDiemMoi(env, doc, `dm/${r.id}/final`);
+      const letter = { id: r.id, number: r.number, subject: doc.title, question: doc.lead, created_at: r.created_at, approved_at: new Date().toISOString(),
+        data: { kind: "diem_moi", conclusion: (doc.key_changes || []).map((k) => `${k.head}. ${k.text}`).join(" "), key_points: (doc.key_changes || []).map((k) => k.head), legal_basis: [{ doc: doc.doc_no, article: doc.doc_title || "" }] } };
+      await saveLetter(env, letter, pdf);
+      const mytht = await syncLetter(env, letter, pdf);
+      r.status = "approved"; r.approved_at = letter.approved_at; await dmSave(env, r);
+      await sendDocument(env, r.chat, pdf, diemMoiFileName(doc), "application/pdf", `✅ Bản tin chuyên sâu số ${r.number} (đã duyệt)\n${doc.title}\n📁 ${mytht}`);
+      await hubEvent(env, { run: RUN, step: "publish", status: /lỗi|chưa/.test(mytht) ? "info" : "done", title: `Duyệt Bản tin ${r.number}: ${doc.title}`, detail: mytht });
+      return send(env, r.chat, "Bộ ảnh đã sẵn sàng. Anh muốn đăng lên Facebook không? (em chỉ đăng khi anh bấm)", keyboard([[["📑 Đăng Facebook", `dm:${r.id}:fb`]]]));
+    }
+    if (task.type === "dm_fb") {
+      const doc = finalizeDiemMoi(env, r.doc, { number: r.number, issue: r.issue });
+      const cards = [];
+      for (let i = 1; i <= 10; i++) { const o = await env.FILES.get(`dm/${r.id}/final/card${String(i).padStart(2, "0")}.png`); if (!o) break; cards.push(new Uint8Array(await o.arrayBuffer())); }
+      if (env.DRY_RUN === "1") return send(env, r.chat, "📑 Chế độ thử: chưa đăng Facebook.");
+      const url = await postToPage(env, cards, diemMoiCaption(doc));
+      r.fb = url; await dmSave(env, r);
+      let pdf = "";
+      try { const o = await env.FILES.get(`dm/${r.id}/final/doc.pdf`); if (o) { await env.FILES.put(`jobs/${r.id}/bantin.pdf`, await o.arrayBuffer(), { httpMetadata: { contentType: "application/pdf" } }); pdf = await mediaUrl(env, r.id, "bantin.pdf"); } } catch (e) { console.log("dm pdf link", e.message); }
+      await afterFbPost(env, url, diemMoiCaption(doc), `Bản tin ${r.number}: ${doc.title}`, { kind: "handbook", pdf, comment: pdf ? "📑 Bình luận “BẢN TIN” để nhận file PDF đầy đủ." : "" });
+      await hubEvent(env, { run: RUN, step: "publish", status: "done", title: `Đăng Facebook Bản tin ${r.number}`, detail: url });
+      return send(env, r.chat, `✅ Đã đăng Facebook: ${url}`);
+    }
+  } catch (e) {
+    await hubEvent(env, { run: RUN, step: task.type, status: "error", title: `Bản tin chuyên sâu lỗi: ${e.message}` });
+    const retry = { dm_write: "go", dm_revise: "ed", dm_ok: "ok", dm_fb: "fb" }[task.type];
+    return send(env, r.chat, `📑 Bản tin chuyên sâu bị lỗi ở bước ${task.type.replace("dm_", "")}: ${e.message}`, retry ? keyboard([[["🔁 Thử lại", `dm:${r.id}:${retry}`]]]) : {});
+  }
+}
+
+async function dmDraft(env, r, revised = false) {
+  const y = new Date(Date.now() + 7 * 3600e3).getUTCFullYear();
+  const doc = finalizeDiemMoi(env, r.doc, { number: `BT-…/${y}/THT (bản nháp)`, issue: "…" });
+  const { pdf, cards } = await renderDiemMoi(env, doc, `dm/${r.id}/draft`);
+  await sendDocument(env, r.chat, pdf, `NHAP_${diemMoiFileName({ number: r.id })}`, "application/pdf", `📝 BẢN NHÁP Bản tin chuyên sâu${revised ? " (đã sửa)" : ""}\n${doc.title}`);
+  await sendAlbum(env, r.chat, cards.map((b, i) => ({ name: `anh${String(i + 1).padStart(2, "0")}.png`, bytes: b })), `🖼 ${cards.length} ảnh Facebook (bản nháp)`);
+  const lines = [
+    `📑 ${doc.doc_no}`,
+    `${doc.parts.length} phần · ${doc.key_changes.length} điểm mới · ${(doc.timeline || []).length} mốc thời gian`,
+    r.verified?.length ? `🔎 Em đã tự kiểm tra:\n${r.verified.slice(0, 6).map((x) => `• ${x}`).join("\n")}` : "",
+    r.doc.uncertain?.length ? `❓ Cần anh xem:\n${r.doc.uncertain.slice(0, 6).map((x) => `• ${x}`).join("\n")}` : "✅ Không còn điểm nào em chưa xác nhận được.",
+  ].filter(Boolean).join("\n\n");
+  await hubEvent(env, { run: `dm-${r.id}`, step: "review", status: "waiting", title: `Bản nháp Bản tin chuyên sâu: ${doc.title} – chờ anh duyệt` });
+  return send(env, r.chat, lines, dmDraftKb(r.id));
 }
