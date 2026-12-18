@@ -1,6 +1,11 @@
 // "Cẩm nang Giám đốc" – tài liệu chuyên đề 5–10 trang A4 (PDF) + bộ ảnh rời 4:5 (1080×1350) cho Facebook.
 // Chỉ làm khi anh gọi /chuyende (không thuộc luồng tự động). Dữ liệu vào là một object "doc" (xem samples/cam-nang/*.json).
 
+import "../public/templates.js";
+// Logo chính thức THT · a member of PA Global (dùng chung với poster) và liên hệ đủ 2 văn phòng
+const TLOGO = (dark, h) => globalThis.THTTemplates.thtLogo(dark, h);
+const OFFICE_LINES = "TP.HCM: 25 Hoàng Hoa Thám, P. Gia Định · (028) 3517 8796 · tht@thtaudit.com.vn<br>Đà Nẵng: 312 Lê Đại Hành, P. Cẩm Lệ · 0901 144 078 · danang@thtaudit.com.vn";
+
 const FONT = "Arial, 'Liberation Sans', Helvetica, sans-serif";
 const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const SYM = (fill) => `<svg viewBox="0 0 561 498" class="sym" aria-label="THT">${fill
@@ -79,7 +84,7 @@ td:first-child{font-weight:700}
 <div class="cover">
   <div class="wm">${SYM("#23272D")}</div>
   <div class="top">
-    <div class="brand">${SYM()}<div><div class="t">THT</div><div class="s">AUDITING &amp; CONSULTING</div></div></div>
+    <div class="brand">${TLOGO(doc.theme === "noir", 58)}</div>
     <div class="num">Số: ${esc(doc.number)}<br>Ngày phát hành: ${esc(doc.date)}</div>
   </div>
   <div class="mid">
@@ -101,7 +106,7 @@ ${doc.checklist?.length ? `<div class="blk"><div class="chno">HÀNH ĐỘNG</div
 ${doc.faq?.length ? `<div class="ch"><div class="chno">HỎI ĐÁP</div><h2>Câu hỏi thường gặp</h2>${doc.faq.map((f) => `<div class="qa"><div class="q">Hỏi: ${esc(f.q)}</div><p class="a">Đáp: ${esc(f.a)}</p></div>`).join("")}</div>` : ""}
 ${doc.legal?.length ? `<div class="blk"><div class="chno">CĂN CỨ</div><h2>Căn cứ pháp lý</h2><ul class="legal">${doc.legal.map((l) => `<li><b>${esc(l.doc)}</b>${l.note ? ` – ${esc(l.note)}` : ""}.</li>`).join("")}</ul>
 <p class="disc">${esc(doc.disclaimer)}</p>
-<div class="end">${SYM()}<div><b>CÔNG TY TNHH KIỂM TOÁN VÀ TƯ VẤN THT</b><br>Tư vấn thuế, kế toán, lao động cho doanh nghiệp · Hotline 0901 144 078 · thtaudit.com.vn<br>Gửi câu hỏi cho THT: form.thtaudit.com.vn</div></div></div>` : ""}
+<div class="end">${TLOGO(false, 46)}<div><b>CÔNG TY TNHH KIỂM TOÁN VÀ TƯ VẤN THT</b><br>${OFFICE_LINES}<br>www.thtaudit.com.vn · Gửi câu hỏi cho THT: form.thtaudit.com.vn</div></div></div>` : ""}
 <script>(async function(){try{await document.fonts.ready}catch(e){}document.body.setAttribute('data-ready','1');})();</script>
 </body></html>`.replace("</style>", (doc.theme === "noir" ? NOIR_PDF : "") + "</style>");
 }
@@ -158,7 +163,7 @@ td{border-color:#2E2E2E}th{color:${G};border-color:${G}}.note{color:#BDBDBD}
 const cardShell = (doc, i, n, inner, dark = false) => {
   const noir = doc.theme === "noir";
   const css = noir ? (dark ? NOIR_DARK : NOIR_LIGHT) : (dark ? "body{background:#23272D;color:#fff}.hd,.ft{color:#C9CDD2}.ft{border-color:#3A3F46}.ft b{color:#fff}" : "");
-  const logo = noir ? SYM(dark ? G : K) : SYM(dark ? "#fff" : null);
+  const logo = TLOGO(dark, 56);
   return `<!doctype html><html lang="vi"><head><meta charset="utf-8"><style>${CARD_CSS}
 ${css}</style></head><body>
 <div class="pad">
@@ -203,7 +208,7 @@ export function handbookCards(doc) {
     if (c.kind === "end") return cardShell(doc, i, n, `<div style="margin-top:220px">${BAR("120px", "10px")}</div>
       <h1 style="color:#fff">Cần áp dụng cho doanh nghiệp của bạn?</h1>
       <div style="font-size:34px;line-height:1.45;color:#C9CDD2;margin-top:36px">THT hỗ trợ rà soát điều kiện ưu đãi thuế và tư vấn phương án có lợi nhất cho doanh nghiệp.</div>
-      <div style="margin-top:70px;font-size:36px;line-height:1.7"><b>Hotline:</b> 0901 144 078<br><b>Website:</b> thtaudit.com.vn<br><b>Gửi câu hỏi:</b> form.thtaudit.com.vn</div>
+      <div style="margin-top:60px;font-size:32px;line-height:1.6"><b>TP.HCM:</b> (028) 3517 8796 · tht@thtaudit.com.vn<br><b>Đà Nẵng:</b> 0901 144 078 · danang@thtaudit.com.vn<br><b>Website:</b> www.thtaudit.com.vn<br><b>Gửi câu hỏi:</b> form.thtaudit.com.vn</div>
       <div style="margin-top:60px;font-size:24px;color:#C9CDD2">Tài liệu đầy đủ: ${esc(doc.number)} · ${esc(doc.as_of)}</div>`, true);
     return "";
   }).filter(Boolean);
