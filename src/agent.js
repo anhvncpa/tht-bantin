@@ -9,6 +9,8 @@ export const AGENT_DOMAINS = [
   // bổ sung 11/2026
   "baochinhphu.vn", "quochoi.vn", "sbv.gov.vn", "customs.gov.vn", "dangkykinhdoanh.gov.vn",
   "tapchitaichinh.vn", "thoibaotaichinhvietnam.vn", "thuehaiquan.vn",
+  // bổ sung 12/2026: báo cáo y tế lao động, thống kê
+  "moh.gov.vn", "nso.gov.vn", "gso.gov.vn",
 ];
 
 // Giờ vàng đăng bài (giờ Việt Nam): sáng đi làm, trưa nghỉ, tối rảnh
@@ -70,6 +72,7 @@ async function scoutOnce(env, seen) {
 Nhiệm vụ: dùng công cụ tìm kiếm web để tìm các văn bản pháp luật / công văn / hướng dẫn MỚI (ban hành hoặc công bố trong ${days} ngày gần đây, tính đến hôm nay ${today}) về Thuế, Hóa đơn, Kế toán – Kiểm toán, Lao động – Tiền lương – BHXH, có ảnh hưởng thực tế tới doanh nghiệp nhỏ và vừa, hộ kinh doanh, kế toán.
 Chỉ dùng thông tin từ các trang chính thức (Cục Thuế, Bộ Tài chính, VACPA, Cổng TTĐT Chính phủ, Công báo, CSDL văn bản pháp luật, Bộ Nội vụ, BHXH Việt Nam).
 Ưu tiên: hạn chót sắp tới, mức phạt, thay đổi thuế suất/mức giảm trừ/lương tối thiểu, hóa đơn điện tử, quyết toán, đăng ký – kê khai mới.
+Ngoài văn bản mới, xét cả mục NHẮC HẠN: báo cáo/nghĩa vụ có hạn trong 5–20 ngày tới mà doanh nghiệp hay quên – không chỉ báo cáo thuế mà cả báo cáo lao động, tiền lương gửi Sở Nội vụ, báo cáo thống kê, báo cáo y tế lao động – an toàn vệ sinh lao động, báo cáo phòng cháy chữa cháy, đóng BHXH và kinh phí công đoàn. Chỉ nhắc hạn CHƯA ĐẾN tính đến hôm nay; ghi rõ hạn chót, mẫu biểu, nơi nộp và căn cứ (điều, văn bản) trong summary; why_hot nêu hạn chót và mức phạt nếu có; tiêu đề có kỳ báo cáo (vd "Nhắc hạn báo cáo y tế lao động năm 2026").
 Không bịa số hiệu, ngày tháng; mục nào không chắc thì bỏ qua. Bỏ các văn bản đã có trong danh sách "đã đăng".
 Tìm xong, gọi công cụ scout_report đúng một lần với tối đa 6 mục, sắp xếp theo score giảm dần.`;
   const user = `Danh sách đã đăng/đã xét (bỏ qua): ${seen.slice(-120).join(" | ") || "(trống)"}\n\nHãy tìm tin mới và báo cáo.`;
