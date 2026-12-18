@@ -2,6 +2,7 @@
 //   ✉️ Thư tư vấn CHUNG gửi mọi khách hàng ("Kính gửi: Quý Khách hàng"), PDF tối đa 2 trang A4 (ưu tiên 1 trang), letterhead THT
 //      → bản nháp → anh duyệt → cấp số, lưu kho Thư tư vấn, tự đồng bộ sang My THT (gửi email theo danh sách KH ở đó)
 //   🖼 Poster – đi tiếp luồng bản tin như cũ (duyệt rồi đăng các kênh)
+import "../public/templates.js";
 import { claude, modelFor } from "./claude.js";
 import { AGENT_DOMAINS } from "./agent.js";
 import { viewer, same } from "./hub.js";
@@ -153,7 +154,7 @@ body{font-family:${FONT};font-size:11pt;line-height:1.5;color:#23272D;-webkit-pr
 .sign .r .n{margin-top:20mm;font-weight:700}
 </style></head><body>
   <div class="hd">
-    <div class="brand">${LOGO}<div class="wm"><div class="t">THT</div><div class="rule"></div><div class="s">AUDITING &amp; CONSULTING</div></div></div>
+    <div class="brand">${globalThis.THTTemplates.thtLogo(false, 58)}</div>
     <div class="co"><b>CÔNG TY TNHH KIỂM TOÁN VÀ TƯ VẤN THT</b><br><i>THT Auditing &amp; Consulting Co., Ltd</i><br><span>thtaudit.com.vn</span></div>
   </div>
   <div class="hr"></div>
