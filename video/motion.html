@@ -30,7 +30,7 @@ canvas{position:absolute;inset:0;z-index:2;pointer-events:none}
 .L.mark .acc{color:#23272D;background:linear-gradient(transparent 60%,rgba(247,169,51,.9) 60%);padding:0 .06em}
 .top{position:absolute;left:80px;top:96px;right:80px;display:flex;align-items:center;justify-content:space-between;z-index:4}
 .brand{display:flex;align-items:center;gap:18px;font-weight:800;letter-spacing:.2em;font-size:30px}
-.brand svg{height:44px;width:auto}
+.brand svg{height:64px;width:auto}body.mD .top .lgL,body.mL .top .lgD{display:none}
 .tri{display:flex;width:96px;height:8px}.tri i{flex:1}
 .counter{position:absolute;left:80px;top:200px;font-size:30px;font-weight:700;letter-spacing:.24em;z-index:4}
 body.mD .top,body.mD .counter b{color:#fff} body.mD .counter{color:#9AA1A9}
@@ -59,7 +59,7 @@ body.mL .top,body.mL .counter b{color:#23272D} body.mL .counter{color:#5B626B}
 .ac .tt{font-size:56px;font-weight:800;line-height:1.15}
 .ac .tx{font-size:42px;font-weight:500;color:var(--muted);line-height:1.38;margin-top:10px}
 .end .logo{position:absolute;left:0;right:0;top:600px;display:flex;justify-content:center;align-items:center;gap:34px}
-.end .logo svg{height:170px;width:auto}
+.end .logo svg{height:190px;width:auto}.D .lgL,.L .lgD{display:none}
 .end .wmk .tt{font-size:150px;font-weight:600;letter-spacing:.16em;line-height:1}
 .end .wmk .rl{height:4px;margin:16px 0 12px}
 .D.end .wmk .rl{background:#fff}.L.end .wmk .rl{background:#23272D}
@@ -67,9 +67,9 @@ body.mL .top,body.mL .counter b{color:#23272D} body.mL .counter{color:#5B626B}
 .end .line{position:absolute;left:100px;right:100px;top:940px;text-align:center;font-size:54px;font-weight:800;line-height:1.25}
 .end .sub{position:absolute;left:100px;right:100px;top:1100px;text-align:center;font-size:38px;font-weight:500;color:var(--muted)}
 .pill{position:absolute;left:50%;padding:26px 56px;border-radius:999px;font-size:46px;font-weight:800;white-space:nowrap}
-.pill.g{background:#F7A933;color:#23272D;top:1240px}
-.D .pill.d{background:#fff;color:#23272D;top:1380px}
-.L .pill.d{background:#23272D;color:#fff;top:1380px}
+.pill.g{background:#F7A933;color:#23272D;top:1220px}.pill.w{top:1500px;font-size:40px;padding:18px 44px;background:transparent;border:3px solid currentColor}
+.D .pill.d{background:#fff;color:#23272D;top:1360px}
+.L .pill.d{background:#23272D;color:#fff;top:1360px}
 .prog{position:absolute;left:80px;right:80px;bottom:120px;height:6px;z-index:4}
 body.mD .prog{background:rgba(255,255,255,.14)} body.mL .prog{background:rgba(35,39,45,.12)}
 .prog i{position:absolute;left:0;top:0;bottom:0;background:#F7A933}
@@ -78,7 +78,7 @@ body.mD .prog{background:rgba(255,255,255,.14)} body.mL .prog{background:rgba(35
 <body class="mD">
 <div id="stage">
   <canvas id="fx" width="1080" height="1920"></canvas>
-  <div class="top" id="top"><div class="brand"><svg viewBox="0 0 561 498"><path fill="#F7A933" fill-rule="evenodd" d="M0 0H561V498H0Z M73 54V444H488V54Z"/><rect fill="#F7A933" x="72" y="222" width="417" height="54"/><rect fill="#009A57" x="244" y="53" width="73" height="170"/><rect fill="#E0242B" x="244" y="275" width="73" height="170"/><polygon fill="#009A57" points="0,0 561,0 488,54 73,54"/><polygon fill="#E0242B" points="0,498 561,498 488,444 73,444"/></svg><span id="brandtxt">THT AUDIT</span></div><div class="tri"><i style="background:#F7A933"></i><i style="background:#009A57"></i><i style="background:#E0242B"></i></div></div>
+  <div class="top" id="top"><div class="brand" id="brandlogo"></div><div class="tri"><i style="background:#F7A933"></i><i style="background:#009A57"></i><i style="background:#E0242B"></i></div></div>
   <div class="counter" id="counter"></div>
   <div id="scenes"></div>
   <div class="prog" id="prog"><i id="progi"></i></div>
@@ -117,13 +117,19 @@ let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 21474836
 const P = Array.from({ length: 70 }, () => ({ x: rnd() * 1080, y: rnd() * 1920, r: 2 + rnd() * 6, s: .2 + rnd() * .8, a: rnd() * Math.PI * 2, g: rnd() < .55 }));
 let D = null, SC = [], TOTAL = 0, TH = THEMES.gold, CUES = [];
 const CTX = document.getElementById("fx").getContext("2d");
+// Logo chính thức THT · a member of PA Global (giống poster, public/templates.js)
+const thtLogo = (dark = false, h = 40, chip = false) => {
+  const w = dark ? "#FFFFFF" : "#3A3A3C", m = dark ? "#C5CEDA" : "#5B626B", p = dark ? "#FFFFFF" : "#002C54";
+  const svg = `<svg viewBox="14 5 1523 500" style="height:${h}px;width:auto;display:block" xmlns="http://www.w3.org/2000/svg" aria-label="THT – a member of PA Global"><polygon fill="#FBB040" points="34,25 106,76 106,254 522,254 522,76 594,25 594,521 522,469 522,306 106,306 106,469 34,521"/><polygon fill="#00A651" points="34,25 594,25 522,76 350,76 350,254 278,254 278,76 106,76"/><polygon fill="#ED1C24" points="34,521 106,469 278,469 278,306 350,306 350,469 522,469 594,521"/><g fill="${w}"><polygon points="680,125 926,125 926,153 819,153 819,340 787,340 787,153 680,153"/><path d="M970,125h32v90h192v-90h32v215h-32v-98h-192v98h-32z"/><polygon points="1271,125 1517,125 1517,153 1410,153 1410,340 1378,340 1378,153 1271,153"/><rect x="678" y="376" width="839" height="7"/></g><text x="678" y="475" textLength="410" lengthAdjust="spacingAndGlyphs" font-family="'Noto Sans','Open Sans',Inter,Arial,sans-serif" font-size="62" fill="${m}">a member of</text>${dark ? '<rect x="1104" y="413" width="78" height="74" rx="14" fill="#FFFFFF"/>' : ""}<polygon fill="#002C54" points="1117.6,435.1 1128.1,435.1 1117.1,453.9 1111.1,446.4"/><polygon fill="#002C54" points="1133.1,430.2 1143.3,430.2 1124.6,462.4 1118.6,455.1"/><polygon fill="#002C54" points="1131.1,455.4 1141.3,455.4 1131.8,471.3 1126.1,463.8"/><polygon fill="#002C54" points="1146.3,450.4 1156.8,450.4 1139.3,480.1 1133.3,472.8"/><polygon fill="#77C043" points="1148.3,425.2 1158.8,425.2 1142.6,453.1 1132.3,453.1"/><polygon fill="#43A548" points="1163.8,420.2 1174.3,420.2 1158.1,448.1 1147.8,448.1"/><text x="1192" y="475" textLength="325" lengthAdjust="spacingAndGlyphs" font-family="'Noto Sans','Open Sans',Inter,Arial,sans-serif" font-weight="700" font-size="62" fill="${p}">PA Global</text></svg>`;
+  return chip ? `<span style="display:inline-block;background:#FFFFFF;border-radius:8px;padding:${Math.round(h * .18)}px ${Math.round(h * .3)}px;line-height:0">${svg}</span>` : svg;
+};
 const SYM = (mono) => `<svg viewBox="0 0 561 498"><path fill="${mono || "#F7A933"}" fill-rule="evenodd" d="M0 0H561V498H0Z M73 54V444H488V54Z"/><rect fill="${mono || "#F7A933"}" x="72" y="222" width="417" height="54"/><rect fill="${mono || "#009A57"}" x="244" y="53" width="73" height="170"/><rect fill="${mono || "#E0242B"}" x="244" y="275" width="73" height="170"/>${mono ? "" : '<polygon fill="#009A57" points="0,0 561,0 488,54 73,54"/><polygon fill="#E0242B" points="0,498 561,498 488,444 73,444"/>'}</svg>`;
 
 window.setup = function (data) {
   D = data; CUES = [];
   // Phong cách xu hướng tuần (agent xu hướng): màu nhấn lấy từ bảng màu tuần, nhịp cảnh như mẫu gold
   TH = data.theme === "trend" && data.palette ? { acc: { D: data.palette.D || "#F7A933", L: data.palette.L || "#23272D" }, mark: false, seq: THEMES.gold.seq } : THEMES[data.theme] || THEMES.gold;
-  if (data.brand_label) document.getElementById("brandtxt").textContent = data.brand_label;
+  document.getElementById("brandlogo").innerHTML = `<span class="lgD">${thtLogo(true, 64)}</span><span class="lgL">${thtLogo(false, 64)}</span>`;
   const root = document.getElementById("scenes"); root.innerHTML = ""; SC = [];
   let ptIdx = 0;
   const VD = data.vdur || [];   // thời lượng giọng đọc từng cảnh (giây) → cảnh kéo dài cho đọc hết
@@ -167,9 +173,9 @@ window.setup = function (data) {
     e.dataset.per = JSON.stringify(k > 1 ? per.map((x) => x * k) : per);
   }
   // 6. thẻ kết
-  add("end", 4.6, `<div class="logo">${SYM()}<div class="wmk"><div class="tt">THT</div><div class="rl"></div><div class="ss">AUDITING &amp; CONSULTING</div></div></div>
+  add("end", 4.6, `<div class="logo"><span class="lgD">${thtLogo(true, 190)}</span><span class="lgL">${thtLogo(false, 190)}</span></div>
     <div class="line">${esc(data.cta || "Theo dõi THT Audit để không bỏ lỡ chính sách mới")}</div><div class="sub">Kiểm toán · Thuế · Tư vấn</div>
-    <div class="pill g">Hotline ${esc(data.phone || "0901 144 078")}</div><div class="pill d">${esc(data.website || "thtaudit.com.vn")}</div>`);
+    <div class="pill g">TP.HCM (028) 3517 8796</div><div class="pill d">Đà Nẵng 0901 144 078</div><div class="pill w">www.thtaudit.com.vn</div>`);
   let acc = 0;
   SC.forEach((s, i) => {
     s.start = acc; acc += s.dur;
