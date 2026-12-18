@@ -247,7 +247,8 @@ export async function saveLetter(env, letter, pdf) {
 // kind: "thu_tu_van" (mặc định) | "chuyen_de" (Cẩm nang Giám đốc) – lưu trong data.kind
 export const letterKind = (l) => (typeof l.data === "string" ? JSON.parse(l.data || "{}") : l.data || {}).kind || "thu_tu_van";
 export const letterFileName = (l) => letterKind(l) === "chuyen_de"
-  ? `THT_Cam-nang-Giam-doc_${l.number.replace(/\//g, "-")}.pdf` : `THT_Thu-tu-van_${l.number.replace(/\//g, "-")}.pdf`;
+  ? `THT_Cam-nang-Giam-doc_${l.number.replace(/\//g, "-")}.pdf`
+  : letterKind(l) === "diem_moi" ? `THT_Ban-tin-chuyen-sau_${l.number.replace(/\//g, "-")}.pdf` : `THT_Thu-tu-van_${l.number.replace(/\//g, "-")}.pdf`;
 
 const b64 = (bytes) => { let bin = ""; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(bin); };
 
@@ -279,6 +280,10 @@ async function pushToMyTHT(env, letter, pdf) {
 // Tiêu đề + lời gửi email mẫu (My THT dùng khi gửi theo danh sách khách hàng)
 export function emailTemplate(l) {
   const vv = l.subject.charAt(0).toLowerCase() + l.subject.slice(1);
+  if (letterKind(l) === "diem_moi") return {
+    subject: `[THT] Bản tin chuyên sâu số ${l.number}: ${l.subject}`,
+    body: `Kính gửi Quý Khách hàng,\n\nCông ty TNHH Kiểm toán và Tư vấn THT trân trọng gửi Quý Khách hàng Bản tin chuyên sâu số ${l.number} (đính kèm), tổng hợp các điểm mới đáng lưu ý, mốc áp dụng và danh sách việc cần làm dành cho Kế toán trưởng và Ban Giám đốc.\n\nNếu cần rà soát tác động cho trường hợp cụ thể của doanh nghiệp mình, Quý Khách hàng vui lòng phản hồi email này hoặc liên hệ THT.\n\nTrân trọng,\nCông ty TNHH Kiểm toán và Tư vấn THT\nthtaudit.com.vn`,
+  };
   if (letterKind(l) === "chuyen_de") return {
     subject: `[THT] Cẩm nang Giám đốc số ${l.number}: ${l.subject}`,
     body: `Kính gửi Quý Khách hàng,\n\nCông ty TNHH Kiểm toán và Tư vấn THT trân trọng gửi Quý Khách hàng tài liệu Cẩm nang Giám đốc số ${l.number}: ${l.subject} (đính kèm).\n\nTài liệu tổng hợp các quy định quan trọng, kèm ví dụ và danh sách việc cần làm để Ban Giám đốc nắm bắt nhanh. Nếu cần áp dụng cho trường hợp cụ thể của doanh nghiệp mình, Quý Khách hàng vui lòng phản hồi email này hoặc liên hệ THT.\n\nTrân trọng,\nCông ty TNHH Kiểm toán và Tư vấn THT\nthtaudit.com.vn`,
