@@ -75,7 +75,7 @@ def script_for(data):
     if acts:
         label = (data.get("actions_label") or "Việc cần làm ngay").capitalize()
         seg.append(("ac", f"{label}: " + "; ".join(a.get("title", "") for a in acts if a.get("title")) + "."))
-    seg.append(("end", f"{data.get('cta') or 'Theo dõi THT Audit để không bỏ lỡ chính sách mới'}. Hotline {data.get('phone', '0901 144 078')}."))
+    seg.append(("end", f"{data.get('cta') or 'Theo dõi THT Audit để không bỏ lỡ chính sách mới'}. Liên hệ THT tại Thành phố Hồ Chí Minh và Đà Nẵng, website thtaudit chấm com chấm vn."))
     out = []
     for k, t in seg:
         t = re.sub(r"\s*,\s*([.,;:!?])", r"\1", speakable(t)).strip(" ,")
