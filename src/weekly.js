@@ -26,7 +26,7 @@ export function weekInfo(iso = isoVN()) {
   return { from: f(mon), to: f(sun), n, month: ref.getUTCMonth() + 1, year: ref.getUTCFullYear(), key: f(mon) };
 }
 export const weeklySubject = (w) =>
-  `Tổng hợp tin pháp luật nổi bật tuần ${w.n} tháng ${w.month}/${w.year} (từ ngày ${dm(w.from)} đến ngày ${dmy(w.to)}) và lịch nộp báo cáo sắp đến hạn`;
+  `Tổng hợp tin pháp luật nổi bật tuần ${w.n} tháng ${w.month}/${w.year} và lịch nộp báo cáo sắp đến hạn`;
 
 // Bản tin đã đăng/đã duyệt trong tuần (poster hằng ngày, Thư tư vấn, Bản tin chuyên sâu, Cẩm nang)
 export async function weekBulletins(env, w) {
