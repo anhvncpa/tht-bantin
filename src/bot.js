@@ -25,6 +25,7 @@ import { posterQA, qaText, crossCheck, adviceFacts, mismatchesToUncertain, exper
 import { pageToken } from "./facebook.js";
 import { threadsToken } from "./social.js";
 import { tiktokPostRoutes, tiktokPostUrl, tiktokAudited } from "./tiktokpost.js";
+import { runDoctor } from "./doctor.js";
 import { weekInfo, weeklySubject, weekBulletins, writeWeekly, reviseWeekly, cleanWeekly, weeklyFacts, weeklyHtml, weeklySummary } from "./weekly.js";
 import { writeDiemMoi, reviseDiemMoi, diemMoiFacts, finalizeDiemMoi, renderDiemMoi, nextDiemMoiNumber, diemMoiFileName, diemMoiCaption } from "./diemmoi.js";
 import { handbookOutline, outlineText, writeHandbook, reviseHandbook, handbookFacts, finalizeDoc, renderHandbook, nextHandbookNumber, handbookFileName, handbookCaption } from "./handbook_agent.js";
@@ -334,6 +335,12 @@ async function onButton(q, env) {
   if (act === "hb") return onHandbookButton(env, chat, uid, q, id, arg);
   if (act === "dm") return onDiemMoiButton(env, chat, uid, q, id, arg);
   if (act === "wk") return onWeeklyButton(env, chat, uid, q, id, arg);
+  if (act === "doc") {
+    await tg(env, "editMessageReplyMarkup", { chat_id: chat, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } });
+    if (arg === "skip") return send(env, chat, "Đã bỏ qua đề xuất sửa lỗi này.");
+    await send(env, chat, arg === "undo" ? "↩️ Đang hoàn tác…" : "🩺 Đang áp dụng bản sửa…");
+    return env.JOBS.send({ type: arg === "undo" ? "doc_undo" : "doc_apply", id, chat });
+  }
   if (act === "rp") {
     await tg(env, "editMessageReplyMarkup", { chat_id: chat, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } });
     if (arg === "ed") { await kvSet(env, `rpedit:${chat}:${uid}`, id); return send(env, chat, "✏️ Anh nhắn câu trả lời muốn đăng cho bình luận này."); }
@@ -412,6 +419,8 @@ async function onButton(q, env) {
 // ---------------- queue tasks (slow work) ----------------
 export async function processTask(task, env) {
   env = await withStrategy(env, kvGet);
+  env = { ...env, CURRENT_TASK: task };   // để Agent sửa lỗi biết bước nào lỗi mà chạy lại
+  if (task.type === "doctor" || task.type?.startsWith("doc_")) return runDoctor(env, task, { kvGet, kvSet, chat: task.chat || agentChat(env), hubEvent });
   if (task.type === "scout") return runScout(env, task.chat, task.manual);
   if (task.type === "due") return runDue(env);
   if (task.type === "plan") return runPlan(env, task.chat);
@@ -1645,6 +1654,7 @@ const HELP_TEXT = (env, group) => [
   "🤖 AGENT TỰ ĐỘNG",
   "• Mỗi sáng 6:00 tự chọn 1 bài tốt nhất; bản nháp không duyệt sau 30 phút thì tự duyệt.",
   "• Thứ Bảy 6:00: bản nháp Thư tổng hợp tuần gửi anh duyệt (không tự duyệt).",
+  "• 🩺 Agent sửa lỗi: bot gặp lỗi thì tự đọc code, sửa, cập nhật và chạy lại bước lỗi; báo kết quả kèm nút ↩️ Hoàn tác.",
   "• Thư tư vấn, Cẩm nang, Bản tin chuyên sâu, Thư tuần đều qua Gemini kiểm tra số liệu + ý kiến độc lập, Claude tra lại điểm lệch.",
   "• /quet tìm văn bản mới ngay · /video tìm video chính sách · /xuhuong xu hướng tuần · /kehoach kế hoạch tuần.",
   "",
@@ -1689,7 +1699,7 @@ async function runDiemMoiTask(env, task) {
     await dmSave(env, { id, chat: task.chat, files, note: files.map((f) => f.caption).filter(Boolean).join("\n"), status: "writing", created_at: new Date().toISOString() });
     await hubEvent(env, { run: `dm-${id}`, step: "draft", status: "start", runTitle: `Bản tin chuyên sâu: ${files.map((f) => f.name).join(", ").slice(0, 80)}`, title: "Đọc toàn văn và soạn" });
     await send(env, task.chat, `📑 Đang đọc toàn văn ${files.length} file, tra quy định cũ để so sánh và kiểm tra số liệu (khoảng 5–8 phút)…`);
-    task = { type: "dm_write", id };
+    task = { type: "dm_write", id }; env = { ...env, CURRENT_TASK: task };
   }
   const r = await dmGet(env, task.id);
   if (!r || r.status === "dropped") return;
@@ -1819,7 +1829,7 @@ async function runWeeklyTask(env, task) {
     const id = "wk" + crypto.randomUUID().slice(0, 6);
     await wkSave(env, { id, chat, week: w, subject: weeklySubject(w), note: task.note || "", status: "writing", created_at: new Date().toISOString() });
     await hubEvent(env, { run: `wk-${id}`, step: "draft", status: "start", runTitle: `Thư tổng hợp tuần ${w.from} → ${w.to}`, title: "Gom bản tin trong tuần, tra lịch nộp báo cáo" });
-    task = { type: "wk_write", id };
+    task = { type: "wk_write", id }; env = { ...env, CURRENT_TASK: task };
   }
   const r = await wkGet(env, task.id);
   if (!r || r.status === "dropped") return;
