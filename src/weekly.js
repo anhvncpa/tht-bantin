@@ -22,7 +22,7 @@ export function sendDateFor(env = {}, iso = isoVN()) {
 }
 const maxIso = (a, b) => (a > b ? a : b);
 const daysBetween = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400e3);
-export const URGENT_DAYS = 7;
+export const URGENT_DAYS = 9;   // 9 ngày: hạn nào cũng được tô đỏ ít nhất 1 lần trước ≥ 1 tuần (gửi hằng tuần)
 
 // Tuần chứa ngày `iso` (Thứ Hai → Chủ nhật) + số thứ tự tuần trong tháng (tuần 1 = tuần chứa ngày 01)
 export function weekInfo(iso = isoVN()) {
@@ -97,7 +97,7 @@ const WK_TOOL = {
 const SYSTEM = (today, w, send) => `Bạn là chuyên gia tư vấn thuế – kế toán – lao động của Công ty TNHH Kiểm toán và Tư vấn THT. Hôm nay ${dmy(today)} (${DOW[new Date(today).getUTCDay()]}). Bản tin được duyệt cuối tuần và GỬI EMAIL cho khách vào ${DOW[new Date(send).getUTCDay()]} ${dmy(send)}.
 Nhiệm vụ: soạn BẢN TIN KẾ TOÁN – THUẾ TỔNG HỢP TUẦN (từ ${dmy(w.from)} đến ${dmy(w.to)}) gửi email chung cho mọi khách hàng; người đọc là Giám đốc, Kế toán trưởng – cần nắm nhanh tin chính.
 1) Tin nổi bật: chọn 3–6 tin quan trọng nhất từ các bản tin THT đã đăng trong tuần (cung cấp bên dưới); có thể bổ sung tin rất quan trọng ban hành trong tuần mà THT chưa đăng (tra trên trang chính thức). Viết ngắn, có số hiệu đầy đủ, con số, hiệu lực.
-2) Lịch nộp báo cáo: dùng web_search tra các thời hạn từ sau ngày gửi ${dmy(send)} đến khoảng 45 ngày sau đó (đặc biệt các hạn trong 7 ngày đầu – cần cảnh báo). Ngoài thuế (khai/nộp tháng, quý, gia hạn), PHẢI xét các báo cáo khác doanh nghiệp hay quên: báo cáo lao động/tiền lương/cho thuê lại lao động gửi Sở Nội vụ; báo cáo thống kê; báo cáo y tế lao động, an toàn vệ sinh lao động, tai nạn lao động; báo cáo PCCC; đóng BHXH, BHYT, BHTN, kinh phí công đoàn. CHỈ ghi hạn còn chưa tới tại ngày khách nhận email (sau ngày ${dmy(send)}); hạn rơi vào trước hoặc đúng ngày ${dmy(send)} thì BỎ (khách nhận thư đã quá hạn). Ngày nghỉ: theo quy định lùi sang ngày làm việc tiếp theo (thuế) – ghi chú rõ.
+2) Lịch nộp báo cáo: dùng web_search tra các thời hạn từ sau ngày gửi ${dmy(send)} đến khoảng 45 ngày sau đó (đặc biệt các hạn trong 9 ngày đầu – cần cảnh báo). Ngoài thuế (khai/nộp tháng, quý, gia hạn), PHẢI xét các báo cáo khác doanh nghiệp hay quên: báo cáo lao động/tiền lương/cho thuê lại lao động gửi Sở Nội vụ; báo cáo thống kê; báo cáo y tế lao động, an toàn vệ sinh lao động, tai nạn lao động; báo cáo PCCC; đóng BHXH, BHYT, BHTN, kinh phí công đoàn. CHỈ ghi hạn còn chưa tới tại ngày khách nhận email (sau ngày ${dmy(send)}); hạn rơi vào trước hoặc đúng ngày ${dmy(send)} thì BỎ (khách nhận thư đã quá hạn). Ngày nghỉ: theo quy định lùi sang ngày làm việc tiếp theo (thuế) – ghi chú rõ.
 3) Khuyến nghị: 2–4 việc cụ thể nhất.
 Quy tắc: chỉ dùng văn bản đang có hiệu lực; không bịa số hiệu, ngày, con số; điểm nào không chắc thì bỏ khỏi thư và ghi vào 'uncertain'. Văn phong hành chính, trang trọng, câu ngắn; xưng THT – gọi Quý Khách hàng. Không nêu tên doanh nghiệp cụ thể.
 Gọi công cụ weekly_letter đúng một lần.`;
@@ -152,7 +152,7 @@ const dueText = (x) => {
   return x.note ? `${base} (${x.note})` : base;
 };
 
-// Các hạn gấp (≤ 7 ngày sau ngày gửi) – đưa vào lời gửi email
+// Các hạn gấp (≤ URGENT_DAYS ngày sau ngày gửi) – đưa vào lời gửi email
 export const urgentLines = (d) => arr(d.deadlines).filter((x) => d.send_on && daysBetween(d.send_on, x.due) <= URGENT_DAYS)
   .map((x) => `${x.task.split(" – ")[0]}: ${x.kind === "trước ngày" ? "trước ngày" : "chậm nhất ngày"} ${dmy(x.due)}`);
 
