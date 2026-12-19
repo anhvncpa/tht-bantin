@@ -1853,7 +1853,7 @@ async function runWeeklyTask(env, task) {
     }
     if (task.type === "wk_ok") {
       r.doc = cleanWeekly(r.doc);   // ngày duyệt muộn: bỏ hạn vừa qua
-      r.number = r.number || (await nextBulletinNumber(env)); r.fmt = 3;
+      r.number = weekNumber(r.week); r.fmt = 4;
       const pdf = await htmlToPdf(env, weeklyHtml(env, r.doc, { number: r.number, subject: r.subject }));
       const letter = { id: r.id, number: r.number, subject: r.subject, question: "Tổng hợp tin pháp luật nổi bật trong tuần và lịch nộp báo cáo sắp đến hạn", created_at: r.created_at, approved_at: new Date().toISOString(),
         data: { kind: "tong_hop_tuan", conclusion: r.doc.news.map((n) => n.head).join(" "), key_points: r.doc.news.map((n) => n.head), recommendations: r.doc.recommendations, legal_basis: [] } };
@@ -1872,7 +1872,7 @@ async function runWeeklyTask(env, task) {
 
 async function wkDraft(env, r, revised = false) {
   const y = new Date(Date.now() + 7 * 3600e3).getUTCFullYear();
-  const pdf = await htmlToPdf(env, weeklyHtml(env, r.doc, { number: `……/${y}/THT-BT (bản nháp)`, subject: r.subject }));
+  const pdf = await htmlToPdf(env, weeklyHtml(env, r.doc, { number: `${weekNumber(r.week)} (bản nháp)`, subject: r.subject }));
   await sendDocument(env, r.chat, pdf, `NHAP_Ban-tin-ke-toan-thue_${r.week.from}.pdf`, "application/pdf", `📝 BẢN NHÁP Bản tin Kế toán – Thuế tổng hợp tuần${revised ? " (đã sửa)" : ""}\nTừ ${r.bulletins ?? "?"} bản tin trong tuần`);
   const lines = [
     weeklySummary(r.doc, r.subject),
@@ -1884,16 +1884,16 @@ async function wkDraft(env, r, revised = false) {
   return send(env, r.chat, lines.slice(0, 4000), wkDraftKb(r.id));
 }
 
-// Một lần (19/12/2026): bản tổng hợp tuần → "BẢN TIN KẾ TOÁN – THUẾ", số hiệu riêng …/THT-BT (đánh lại từ 001), bỏ "(từ ngày … đến ngày …)" ở tiêu đề → dựng lại PDF, cập nhật kho + My THT
+// Một lần (19/12/2026): bản tổng hợp tuần → "BẢN TIN KẾ TOÁN – THUẾ", số hiệu riêng …/THT-BT (TTMM/YYYY = tuần, tháng, năm), bỏ "(từ ngày … đến ngày …)" ở tiêu đề → dựng lại PDF, cập nhật kho + My THT
 async function fixWeeklySubjects(env) {
-  const first = await env.DB.prepare("INSERT INTO kv (k, v) VALUES (?, '1') ON CONFLICT(k) DO NOTHING").bind("mig:wk-subject-v3").run();
+  const first = await env.DB.prepare("INSERT INTO kv (k, v) VALUES (?, '1') ON CONFLICT(k) DO NOTHING").bind("mig:wk-subject-v4").run();
   if (!first.meta?.changes) return;
   const rows = (await env.DB.prepare("SELECT k, v FROM kv WHERE k LIKE ?").bind("wk:wk%").all()).results || [];
-  const recs = rows.map((x) => JSON.parse(x.v || "null")).filter((r) => r?.week && r.fmt !== 3)
+  const recs = rows.map((x) => JSON.parse(x.v || "null")).filter((r) => r?.week && r.fmt !== 4)
     .sort((a, b) => String(a.approved_at || "9").localeCompare(String(b.approved_at || "9")));
   for (const r of recs) {
-    r.subject = weeklySubject(r.week); r.fmt = 3;
-    if (r.status === "approved" && r.number && r.doc) { r.oldNumber = r.number; r.number = await nextBulletinNumber(env); }
+    r.subject = weeklySubject(r.week); r.fmt = 4;
+    if (r.status === "approved" && r.number && r.doc) { r.oldNumber = r.number; r.number = weekNumber(r.week); }
     await wkSave(env, r);
     if (r.status !== "approved" || !r.number || !r.doc) continue;
     const pdf = await htmlToPdf(env, weeklyHtml(env, r.doc, { number: r.number, subject: r.subject }));
@@ -1905,10 +1905,5 @@ async function fixWeeklySubjects(env) {
   }
 }
 
-// Số hiệu riêng cho Bản tin Kế toán – Thuế: 001/2026/THT-BT, 002/2026/THT-BT…
-async function nextBulletinNumber(env) {
-  const y = new Date(Date.now() + 7 * 3600e3).getUTCFullYear();
-  const n = Number((await kvGet(env, `wkbt:seq:${y}`)) || 0) + 1;
-  await kvSet(env, `wkbt:seq:${y}`, String(n));
-  return `${String(n).padStart(3, "0")}/${y}/THT-BT`;
-}
+// Số hiệu Bản tin Kế toán – Thuế theo tuần: TTMM/YYYY/THT-BT (vd tuần 3 tháng 12/2026 → 0312/2026/THT-BT)
+const weekNumber = (w) => `${String(w.n).padStart(2, "0")}${String(w.month).padStart(2, "0")}/${w.year}/THT-BT`;
