@@ -14,6 +14,11 @@ export const KNOWN_AGENTS = {
       { id: "trend", label: "Nghiên cứu xu hướng" }, { id: "council", label: "Hội đồng đánh giá" }, { id: "audit", label: "Kiểm tra sau đăng" },
     ],
   },
+  doctor: {
+    name: "Agent sửa lỗi", icon: "🩺", color: "#2B8A3E",
+    description: "Khi bot gặp lỗi: đọc code trên GitHub, tìm nguyên nhân, tự sửa và cập nhật, chạy lại bước lỗi, báo Telegram",
+    steps: [{ id: "diagnose", label: "Chẩn đoán" }],
+  },
 };
 
 // Giá Claude (USD / 1 triệu token) – dùng để ước tính chi phí từng bước
@@ -63,6 +68,12 @@ export async function hubEvent(env, e) {
       ON CONFLICT(id) DO UPDATE SET title=COALESCE(?8, title), status=COALESCE(?9, status), step=COALESCE(?10, step), updated_at=?6, cost=cost+?7`)
       .bind(e.run, agent, e.runTitle || e.title || e.run, st || "running", e.step || "", ts, e.cost || 0, e.runTitle || null, st || null, st ? e.step || null : null));
     await env.DB.batch(stmts);
+    // 🩺 Lỗi → gọi Agent sửa lỗi (doctor.js). Bỏ qua lỗi đăng kênh (đã có agent soát lỗi đăng bài) và lỗi của chính agent sửa lỗi.
+    const ct = env.CURRENT_TASK;
+    if (e.status === "error" && agent !== "doctor" && env.JOBS && (env.AUTOFIX_MODE || "auto") !== "off" && !["publish", "audit", "video"].includes(e.step)
+      && !(ct?.type === "doctor" || ct?.type?.startsWith("doc_"))) {
+      await env.JOBS.send({ type: "doctor", title: clip(e.title, 400), detail: clip(e.detail, 3000), task: ct || null, run: e.run });
+    }
     if (Math.random() < 0.02) await env.DB.prepare("DELETE FROM hub_events WHERE ts < ?").bind(new Date(Date.now() - 90 * 86400e3).toISOString()).run();
   } catch (err) { console.log("hub", err.message); }
 }
