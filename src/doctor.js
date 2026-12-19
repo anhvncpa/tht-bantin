@@ -5,6 +5,7 @@
 //  • Build lỗi → tự hoàn tác (ghi lại nội dung cũ). Luôn có nút ↩️ Hoàn tác.
 //  • Lỗi tạm thời/cấu hình (mạng, token hết hạn, hết hạn mức…) → không sửa code: chạy lại 1 lần hoặc báo anh cách xử lý.
 //  • Cùng một lỗi chỉ xử lý 1 lần / 6 giờ; tối đa AUTOFIX_MAX_DAY (mặc định 6) lần tự sửa / ngày.
+//  • Nguồn lỗi: mọi tin báo lỗi gửi qua Telegram (telegram.js) + lỗi văng khỏi tác vụ (worker.js).
 //  • AUTOFIX_MODE = "auto" (mặc định) | "ask" (chỉ đề xuất, anh bấm Áp dụng) | "off".
 import { claude, modelFor } from "./claude.js";
 import { send, keyboard } from "./telegram.js";
@@ -159,6 +160,11 @@ export async function runDoctor(env, task, deps) {
     const sig = await hash(sigOf(ctx.title));
     if (await kvGet(env, `doc:sig:${sig}`)) return;                       // lỗi này đang/đã xử lý
     await kvSet(env, `doc:sig:${sig}`, String(Date.now()));
+    if (ctx.task) {                                                         // cùng 1 bước lỗi báo nhiều tin → xử lý 1 lần / 30 phút
+      const tk = `doc:sig:t${await hash(JSON.stringify(ctx.task))}`, at = Number((await kvGet(env, tk)) || 0);
+      if (Date.now() - at < 30 * 60e3) return;
+      await kvSet(env, tk, String(Date.now()));
+    }
     await env.DB.prepare("DELETE FROM kv WHERE k LIKE 'doc:sig:%' AND CAST(v AS INTEGER) < ?").bind(Date.now() - 6 * 3600e3).run().catch(() => {});
     const nc = NOT_CODE.find(([re]) => re.test(text));
     if (nc) {
