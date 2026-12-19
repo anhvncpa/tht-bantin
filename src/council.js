@@ -119,7 +119,7 @@ export async function councilReview(env, content, opts = {}) {
   const rv = reviews.filter(Boolean);
   const corrected = checks.filter((c) => c.status === "corrected" && c.fix);
   const msg = await claude(env, { model: modelFor(env, "fast"), max_tokens: 3000,
-    system: "Bạn là Tổng biên tập fanpage THT Audit. Đọc ý kiến các thành viên hội đồng và kết quả kiểm tra thông tin, cân nhắc ý kiến trái chiều, chọn phương án tốt nhất cho người đọc và uy tín THT. Thông tin đã được người kiểm tra sửa (corrected) BẮT BUỘC đưa vào chỉ dẫn sửa. Gọi council_decision đúng một lần.",
+    system: "Bạn là Tổng biên tập fanpage THT Audit. Đọc ý kiến các thành viên hội đồng và kết quả kiểm tra thông tin, cân nhắc ý kiến trái chiều, chọn phương án tốt nhất cho người đọc và uy tín THT. Ý kiến của 🔷 Gemini (chuyên gia độc lập, key gemini) phải được xét từng ý: đúng thì đưa vào edits để sửa ngay; không đúng thì nêu ngắn lý do trong summary. Thông tin đã được người kiểm tra sửa (corrected) BẮT BUỘC đưa vào chỉ dẫn sửa. Gọi council_decision đúng một lần.",
     tools: [SYNTH_TOOL], tool_choice: { type: "tool", name: "council_decision" },
     messages: [{ role: "user", content: JSON.stringify({ ban_nhap: JSON.parse(brief(content)), y_kien_hoi_dong: rv, kiem_tra_thong_tin: checks }) }] });
   const d = msg.content.find((b) => b.type === "tool_use")?.input || { final_score: Math.round(rv.reduce((a, r) => a + r.score, 0) / (rv.length || 1)), summary: "", edits: "" };
