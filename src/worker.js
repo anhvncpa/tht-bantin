@@ -81,7 +81,12 @@ export default {
   // Queue consumer: slow Telegram work (Claude, rendering, publishing)
   async queue(batch, env) {
     for (const msg of batch.messages) {
-      try { await processTask(msg.body, env); } catch (e) { console.error("task", e); }
+      try { await processTask(msg.body, env); } catch (e) {
+        console.error("task", e);
+        const t = msg.body || {};
+        if (env.JOBS && env.AUTOFIX_MODE !== "off" && t.type !== "doctor" && !String(t.type || "").startsWith("doc_"))
+          try { await env.JOBS.send({ type: "doctor", title: `Lỗi tác vụ ${t.type || "?"}: ${e.message}`.slice(0, 400), detail: String(e.stack || "").slice(0, 3000), task: t }); } catch (_) {}
+      }
       msg.ack();
     }
   },
