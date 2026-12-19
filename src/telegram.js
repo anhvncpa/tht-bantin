@@ -5,7 +5,19 @@ export async function tg(env, method, payload) {
   });
   const data = await res.json();
   if (!data.ok) console.error("telegram", method, data.description);
+  if (method === "sendMessage" || payload?.caption) await toDoctor(env, payload.text || payload.caption);
   return data;
+}
+
+// 🩺 Mọi tin báo LỖI gửi qua Telegram → chuyển cho Agent sửa lỗi (doctor.js) tự xử lý
+const ERR_RE = /(bị lỗi|có lỗi|gặp lỗi|lỗi:|lỗi ở bước|làm .{0,30}lỗi|\berror\b|failed|exception|không (tạo|tải|đăng|đọc|làm|lưu|gửi) được)/i;
+async function toDoctor(env, text) {
+  try {
+    const ct = env?.CURRENT_TASK;
+    if (!text || !env?.JOBS || (env.AUTOFIX_MODE || "auto") === "off" || ct?.type === "doctor" || ct?.type?.startsWith("doc_")) return;
+    if (/^\s*(🩺|↩️|✅ Bot đã)/.test(text) || !ERR_RE.test(text)) return;
+    await env.JOBS.send({ type: "doctor", title: String(text).slice(0, 400), detail: "", task: ct || null, source: "telegram" });
+  } catch (_) {}
 }
 
 export async function tgForm(env, method, form) {
