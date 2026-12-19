@@ -234,7 +234,7 @@ export const letterKind = (l) => (typeof l.data === "string" ? JSON.parse(l.data
 export const letterFileName = (l) => letterKind(l) === "chuyen_de"
   ? `THT_Cam-nang-Giam-doc_${l.number.replace(/\//g, "-")}.pdf`
   : letterKind(l) === "diem_moi" ? `THT_Ban-tin-chuyen-sau_${l.number.replace(/\//g, "-")}.pdf`
-  : letterKind(l) === "tong_hop_tuan" ? `THT_Ban-tin-phap-luat_${l.number.replace(/\//g, "-")}.pdf` : `THT_Thu-tu-van_${l.number.replace(/\//g, "-")}.pdf`;
+  : letterKind(l) === "tong_hop_tuan" ? `THT_Ban-tin-ke-toan-thue_${l.number.replace(/\//g, "-")}.pdf` : `THT_Thu-tu-van_${l.number.replace(/\//g, "-")}.pdf`;
 
 const b64 = (bytes) => { let bin = ""; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(bin); };
 
@@ -267,8 +267,8 @@ async function pushToMyTHT(env, letter, pdf) {
 export function emailTemplate(l) {
   const vv = l.subject.charAt(0).toLowerCase() + l.subject.slice(1);
   if (letterKind(l) === "tong_hop_tuan") return {
-    subject: `[THT] Bản tin pháp luật số ${l.number}: ${l.subject}`,
-    body: `Kính gửi Quý Khách hàng,\n\nCông ty TNHH Kiểm toán và Tư vấn THT trân trọng gửi Quý Khách hàng Bản tin pháp luật số ${l.number} (đính kèm): tổng hợp các tin pháp luật nổi bật trong tuần và lịch nộp báo cáo sắp đến hạn, để Ban Giám đốc và bộ phận kế toán chủ động sắp xếp thực hiện.\n\nMọi trường hợp cụ thể, Quý Khách hàng vui lòng phản hồi email này hoặc liên hệ THT để được tư vấn chi tiết.\n\nTrân trọng,\nCông ty TNHH Kiểm toán và Tư vấn THT\nTP.HCM: (028) 3517 8796 · Đà Nẵng: 0901 144 078\nthtaudit.com.vn`,
+    subject: `[THT] Bản tin Kế toán – Thuế số ${l.number}: ${l.subject}`,
+    body: `Kính gửi Quý Khách hàng,\n\nCông ty TNHH Kiểm toán và Tư vấn THT trân trọng gửi Quý Khách hàng Bản tin Kế toán – Thuế số ${l.number} (đính kèm): tổng hợp các tin pháp luật nổi bật trong tuần và lịch nộp báo cáo sắp đến hạn, để Ban Giám đốc và bộ phận kế toán chủ động sắp xếp thực hiện.\n\nMọi trường hợp cụ thể, Quý Khách hàng vui lòng phản hồi email này hoặc liên hệ THT để được tư vấn chi tiết.\n\nTrân trọng,\nCông ty TNHH Kiểm toán và Tư vấn THT\nTP.HCM: (028) 3517 8796 · Đà Nẵng: 0901 144 078\nthtaudit.com.vn`,
   };
   if (letterKind(l) === "diem_moi") return {
     subject: `[THT] Bản tin chuyên sâu số ${l.number}: ${l.subject}`,
