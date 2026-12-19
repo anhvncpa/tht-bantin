@@ -247,6 +247,7 @@ async function pushToMyTHT(env, letter, pdf) {
     method: "POST", headers: { "content-type": "application/json", "x-tht-key": env.MYTHT_KEY },
     body: JSON.stringify({
       id: letter.id, number: letter.number, subject: letter.subject, question: letter.question || "",
+      kind: letterKind(letter), kind_label: KIND_LABEL[letterKind(letter)] || "Thư tư vấn",
       created_at: letter.created_at, approved_at: letter.approved_at,
       conclusion: letter.data?.conclusion || "", legal_basis: letter.data?.legal_basis || [], recommendations: letter.data?.recommendations || [],
       email: emailTemplate(letter),
@@ -262,6 +263,9 @@ async function pushToMyTHT(env, letter, pdf) {
     throw new Error(`${j.error || `HTTP ${res.status}`}${code ? ` (mã ${code})` : ""}${hint}`);
   }
 }
+
+// Loại văn bản gửi sang My THT (để My THT hiển thị/lọc đúng loại và số hiệu)
+export const KIND_LABEL = { thu_tu_van: "Thư tư vấn", tong_hop_tuan: "Bản tin Kế toán – Thuế", diem_moi: "Bản tin chuyên sâu", chuyen_de: "Cẩm nang Giám đốc" };
 
 // Tiêu đề + lời gửi email mẫu (My THT dùng khi gửi theo danh sách khách hàng)
 export function emailTemplate(l) {
@@ -342,6 +346,6 @@ export async function letterRoutes(request, env, url) {
   const base = env.PUBLIC_BASE_URL || url.origin;
   return J({ letters: rows.map(({ data, ...r }) => {
     const d = JSON.parse(data || "{}");
-    return { ...r, kind: d.kind || "thu_tu_van", synced: !!r.synced, conclusion: d.conclusion || "", legal_basis: d.legal_basis || [], pdf_url: `${base}/hub/api/letters/${r.id}.pdf`, file_name: letterFileName({ ...r, data: d }), email: emailTemplate({ ...r, data: d }) };
+    return { ...r, kind: d.kind || "thu_tu_van", kind_label: KIND_LABEL[d.kind || "thu_tu_van"], synced: !!r.synced, conclusion: d.conclusion || "", legal_basis: d.legal_basis || [], pdf_url: `${base}/hub/api/letters/${r.id}.pdf`, file_name: letterFileName({ ...r, data: d }), email: emailTemplate({ ...r, data: d }) };
   }) });
 }
