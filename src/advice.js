@@ -130,8 +130,8 @@ th{background:#E9EEF4;font-weight:700;text-align:center}tr{break-inside:avoid}td
 export const LETTER_DISCLAIMER = "không thay thế ý kiến tư vấn cho từng trường hợp cụ thể. Mọi trường hợp cụ thể, xin vui lòng liên hệ THT để được tư vấn chi tiết.";
 
 // Khung thư dùng chung cho mọi loại Thư tư vấn: body = HTML phần nội dung (đã escape)
-export function letterShell(env, { number, subject, body, source = "được tổng hợp từ các văn bản nêu trên", caveat = "", heading = "THƯ TƯ VẤN", docWord = "Thư tư vấn" }) {
-  const d = vnNow(), dd = (n) => String(n).padStart(2, "0");
+export function letterShell(env, { number, subject, body, source = "được tổng hợp từ các văn bản nêu trên", caveat = "", heading = "THƯ TƯ VẤN", docWord = "Thư tư vấn", date = "" }) {
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(`${date}T00:00:00Z`) : vnNow(), dd = (n) => String(n).padStart(2, "0");
   const place = env.LETTER_PLACE || "Đà Nẵng";
   const title = env.LETTER_SIGNER_TITLE || "GIÁM ĐỐC";
   const name = env.LETTER_SIGNER_NAME || "";
@@ -247,7 +247,7 @@ async function pushToMyTHT(env, letter, pdf) {
     method: "POST", headers: { "content-type": "application/json", "x-tht-key": env.MYTHT_KEY },
     body: JSON.stringify({
       id: letter.id, number: letter.number, subject: letter.subject, question: letter.question || "",
-      kind: letterKind(letter), kind_label: KIND_LABEL[letterKind(letter)] || "Thư tư vấn",
+      kind: letterKind(letter), kind_label: KIND_LABEL[letterKind(letter)] || "Thư tư vấn", send_on: letter.data?.send_on || "",
       created_at: letter.created_at, approved_at: letter.approved_at,
       conclusion: letter.data?.conclusion || "", legal_basis: letter.data?.legal_basis || [], recommendations: letter.data?.recommendations || [],
       email: emailTemplate(letter),
@@ -272,7 +272,7 @@ export function emailTemplate(l) {
   const vv = l.subject.charAt(0).toLowerCase() + l.subject.slice(1);
   if (letterKind(l) === "tong_hop_tuan") return {
     subject: `[THT] Bản tin Kế toán – Thuế số ${l.number}: ${l.subject}`,
-    body: `Kính gửi Quý Khách hàng,\n\nCông ty TNHH Kiểm toán và Tư vấn THT trân trọng gửi Quý Khách hàng Bản tin Kế toán – Thuế số ${l.number} (đính kèm): tổng hợp các tin pháp luật nổi bật trong tuần và lịch nộp báo cáo sắp đến hạn, để Ban Giám đốc và bộ phận kế toán chủ động sắp xếp thực hiện.\n\nMọi trường hợp cụ thể, Quý Khách hàng vui lòng phản hồi email này hoặc liên hệ THT để được tư vấn chi tiết.\n\nTrân trọng,\nCông ty TNHH Kiểm toán và Tư vấn THT\nTP.HCM: (028) 3517 8796 · Đà Nẵng: 0901 144 078\nthtaudit.com.vn`,
+    body: `Kính gửi Quý Khách hàng,\n\nCông ty TNHH Kiểm toán và Tư vấn THT trân trọng gửi Quý Khách hàng Bản tin Kế toán – Thuế số ${l.number} (đính kèm): tổng hợp các tin pháp luật nổi bật trong tuần và lịch nộp báo cáo sắp đến hạn, để Ban Giám đốc và bộ phận kế toán chủ động sắp xếp thực hiện.${(l.data?.urgent || []).length ? `\n\n⚠ Các hạn nộp gần nhất cần lưu ý:\n${l.data.urgent.map((x) => `- ${x}`).join("\n")}` : ""}\n\nMọi trường hợp cụ thể, Quý Khách hàng vui lòng phản hồi email này hoặc liên hệ THT để được tư vấn chi tiết.\n\nTrân trọng,\nCông ty TNHH Kiểm toán và Tư vấn THT\nTP.HCM: (028) 3517 8796 · Đà Nẵng: 0901 144 078\nthtaudit.com.vn`,
   };
   if (letterKind(l) === "diem_moi") return {
     subject: `[THT] Bản tin chuyên sâu số ${l.number}: ${l.subject}`,
