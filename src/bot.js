@@ -21,7 +21,8 @@ import { nextRiskTopic, markRiskTopicUsed, riskSeriesNote } from "./riskseries.j
 import { researchAdvice, reviseAdvice, adviceSource, adviceSummary, letterHtml, htmlToPdf, saveLetter, nextLetterNumber, syncLetter, retryLetterSync, letterFileName } from "./advice.js";
 import { sendDocument } from "./telegram.js";
 import { councilReview, panelText, verifyUncertain } from "./council.js";
-import { posterQA, qaText, crossCheck, adviceFacts, mismatchesToUncertain, expertOpinion, opinionToUncertain, opinionText } from "./gemini.js";
+import { posterQA, qaText, crossCheck, adviceFacts, mismatchesToUncertain } from "./gemini.js";
+import { consensusReview, consensusText } from "./consensus.js";
 import { pageToken } from "./facebook.js";
 import { threadsToken } from "./social.js";
 import { tiktokPostRoutes, tiktokPostUrl, tiktokAudited } from "./tiktokpost.js";
@@ -1210,6 +1211,7 @@ async function runAudit(env) {
   }
 }
 
+const INTERNAL = (d) => { const { uncertain, gemini, verified, opinion, consensus, id, chat, ask, created_at, number, approved, poster_job, dropped, send_on, ...pub } = d || {}; return pub; };   // phần công bố gửi Gemini
 // ---------------- Tư vấn theo yêu cầu: Thư tư vấn PDF + Poster ----------------
 async function runAdvise(env, chat, q) {
   const id = "tv" + crypto.randomUUID().slice(0, 6);
@@ -1222,7 +1224,6 @@ async function runAdvise(env, chat, q) {
     return send(env, chat, `🔎 Tra cứu bị lỗi: ${e.message}\nAnh gõ lại /tuvan để thử lần nữa.`);
   }
   try { const g = await crossCheck(env, adviceFacts(a)); if (Array.isArray(g)) { a.uncertain = [...(a.uncertain || []), ...mismatchesToUncertain(g)]; a.gemini = g; } } catch (_) {}
-  try { const op = await expertOpinion(env, "Thư tư vấn", a); if (op) { a.opinion = op; a.uncertain = [...(a.uncertain || []), ...opinionToUncertain(op)]; } } catch (_) {}
   if (a.uncertain?.length && env.COUNCIL_ENABLED !== "0") {
     try {
       const checks = await verifyUncertain(env, a.uncertain, a.subject);
@@ -1232,10 +1233,14 @@ async function runAdvise(env, chat, q) {
       a.verified = checks.filter((c) => c.status !== "unresolved").map((c) => `${c.status === "corrected" ? "✏️ đã sửa" : "✅ đã xác nhận"}: ${c.item} → ${c.finding}`);
     } catch (_) {}
   }
+  try {
+    const c = await consensusReview(env, { kind: "Thư tư vấn", doc: a, pub: INTERNAL, revise: async (e, d, ins) => ({ ...d, ...(await reviseAdvice(e, d, ins)) }), budgetMs: 6 * 60e3 });
+    a = { ...c.doc, consensus: c.consensus };
+  } catch (_) {}
   const adv = { ...a, id, chat, ask: q, created_at: new Date().toISOString() };
   await kvSet(env, `adv:${id}`, JSON.stringify(adv));
   await hubEvent(env, { run: `adv-${id}`, step: "draft", status: "waiting", title: `Đã có nội dung: ${a.subject} – chờ anh chọn đầu ra`, detail: adviceSummary(a) });
-  await send(env, chat, adviceSummary(a) + (a.verified?.length ? "\n\n🔎 Em đã tự kiểm tra:\n" + a.verified.map((x) => `• ${x}`).join("\n") : "") + (a.opinion ? "\n\n" + opinionText(a.opinion) : ""), advKb(id));
+  await send(env, chat, adviceSummary(a) + (a.verified?.length ? "\n\n🔎 Em đã tự kiểm tra:\n" + a.verified.map((x) => `• ${x}`).join("\n") : "") + (a.consensus ? "\n\n" + consensusText(a.consensus) : ""), advKb(id));
 }
 
 async function onAdviceButton(env, chat, uid, q, id, arg) {
@@ -1565,7 +1570,6 @@ async function runHandbookTask(env, task) {
         const g = await crossCheck(env, handbookFacts(d));
         if (Array.isArray(g)) d.uncertain = [...(d.uncertain || []), ...mismatchesToUncertain(g)];
       } catch (_) {}
-      try { const op = await expertOpinion(env, "Cẩm nang Giám đốc", d); if (op) { r.opinion = op; d.uncertain = [...(d.uncertain || []), ...opinionToUncertain(op)]; } } catch (_) {}
       if (d.uncertain?.length && env.COUNCIL_ENABLED !== "0") {
         try {
           const checks = await verifyUncertain(env, d.uncertain, d.title);
@@ -1575,6 +1579,10 @@ async function runHandbookTask(env, task) {
           checks.filter((c) => c.status !== "unresolved").forEach((c) => verified.push(`${c.status === "corrected" ? "✏️ đã sửa" : "✅ đã xác nhận"}: ${c.item}`));
         } catch (_) {}
       }
+      try {
+        const c = await consensusReview(env, { kind: "Cẩm nang Giám đốc", doc: d, pub: INTERNAL, revise: async (e, x, ins) => ({ ...x, ...(await reviseHandbook(e, x, ins)) }), budgetMs: 4 * 60e3 });
+        d = c.doc; r.consensus = c.consensus;
+      } catch (_) {}
       r.doc = d; r.verified = verified; r.status = "draft"; await hbSave(env, r);
       return hbDraft(env, r);
     }
@@ -1632,7 +1640,7 @@ async function hbDraft(env, r, revised = false) {
     `📘 ${doc.title}`,
     `${doc.chapters.length} phần · ${doc.key_points.length} ý cần nhớ · ${doc.faq?.length || 0} câu hỏi đáp · mẫu ${r.theme === "noir" ? "đen – vàng" : "trắng"}`,
     r.verified?.length ? `🔎 Em đã tự kiểm tra:\n${r.verified.slice(0, 6).map((x) => `• ${x}`).join("\n")}` : "",
-    opinionText(r.opinion),
+    consensusText(r.consensus),
     r.doc.uncertain?.length ? `❓ Cần anh xem:\n${r.doc.uncertain.slice(0, 6).map((x) => `• ${x}`).join("\n")}` : "✅ Không còn điểm nào em chưa xác nhận được.",
   ].filter(Boolean).join("\n\n");
   await hubEvent(env, { run: `hb-${r.id}`, step: "review", status: "waiting", title: `Bản nháp Cẩm nang: ${doc.title} – chờ anh duyệt` });
@@ -1713,7 +1721,6 @@ async function runDiemMoiTask(env, task) {
       let d = await writeDiemMoi(env, parts, r.note);
       const verified = [];
       try { const g = await crossCheck(env, diemMoiFacts(d)); if (Array.isArray(g)) d.uncertain = [...(d.uncertain || []), ...mismatchesToUncertain(g)]; } catch (_) {}
-      try { const op = await expertOpinion(env, "Bản tin chuyên sâu – điểm mới văn bản", d); if (op) { r.opinion = op; d.uncertain = [...(d.uncertain || []), ...opinionToUncertain(op)]; } } catch (_) {}
       if (d.uncertain?.length && env.COUNCIL_ENABLED !== "0") {
         try {
           const checks = await verifyUncertain(env, d.uncertain, d.title);
@@ -1723,6 +1730,10 @@ async function runDiemMoiTask(env, task) {
           checks.filter((c) => c.status !== "unresolved").forEach((c) => verified.push(`${c.status === "corrected" ? "✏️ đã sửa" : "✅ đã xác nhận"}: ${c.item}`));
         } catch (_) {}
       }
+      try {
+        const c = await consensusReview(env, { kind: "Bản tin chuyên sâu – điểm mới văn bản", doc: d, pub: INTERNAL, revise: async (e, x, ins) => ({ ...x, ...(await reviseDiemMoi(e, x, ins)) }), budgetMs: 4 * 60e3 });
+        d = c.doc; r.consensus = c.consensus;
+      } catch (_) {}
       r.doc = d; r.verified = verified; r.status = "draft"; await dmSave(env, r);
       return dmDraft(env, r);
     }
@@ -1773,7 +1784,7 @@ async function dmDraft(env, r, revised = false) {
     `📑 ${doc.doc_no}`,
     `${doc.parts.length} phần · ${doc.key_changes.length} điểm mới · ${(doc.timeline || []).length} mốc thời gian`,
     r.verified?.length ? `🔎 Em đã tự kiểm tra:\n${r.verified.slice(0, 6).map((x) => `• ${x}`).join("\n")}` : "",
-    opinionText(r.opinion),
+    consensusText(r.consensus),
     r.doc.uncertain?.length ? `❓ Cần anh xem:\n${r.doc.uncertain.slice(0, 6).map((x) => `• ${x}`).join("\n")}` : "✅ Không còn điểm nào em chưa xác nhận được.",
   ].filter(Boolean).join("\n\n");
   await hubEvent(env, { run: `dm-${r.id}`, step: "review", status: "waiting", title: `Bản nháp Bản tin chuyên sâu: ${doc.title} – chờ anh duyệt` });
@@ -1803,7 +1814,6 @@ async function wkReview(env, r) {
   const verified = [];
   let d = r.doc;
   try { const g = await crossCheck(env, weeklyFacts(d)); if (Array.isArray(g)) d.uncertain = [...(d.uncertain || []), ...mismatchesToUncertain(g)]; } catch (_) {}
-  try { const op = await expertOpinion(env, "Bản tin Kế toán – Thuế tổng hợp tuần (tin pháp luật + lịch nộp báo cáo)", wkPublic(r)); r.opinion = op || null; if (op) d.uncertain = [...(d.uncertain || []), ...opinionToUncertain(op)]; } catch (_) {}
   if (d.uncertain?.length && env.COUNCIL_ENABLED !== "0") {
     try {
       const checks = await verifyUncertain(env, d.uncertain, r.subject);
@@ -1814,7 +1824,16 @@ async function wkReview(env, r) {
     } catch (_) {}
   }
   r.doc = d; r.verified = verified;
+  await wkConsensus(env, r);
 }
+const wkConsensus = async (env, r, budgetMs = 6 * 60e3) => {
+  try {
+    const c = await consensusReview(env, { kind: "Bản tin Kế toán – Thuế tổng hợp tuần (tin pháp luật nổi bật + lịch nộp báo cáo sắp đến hạn)", doc: r.doc,
+      pub: (d) => ({ subject: r.subject, ngay_gui_khach: d.send_on, news: d.news, deadlines: d.deadlines, recommendations: d.recommendations }),
+      revise: (e, d, ins) => reviseWeekly(e, d, ins), budgetMs });
+    r.doc = c.doc; r.consensus = c.consensus;
+  } catch (_) {}
+};
 
 async function runWeeklyTask(env, task) {
   if (task.type === "wk_start") {
@@ -1847,7 +1866,7 @@ async function runWeeklyTask(env, task) {
     }
     if (task.type === "wk_revise") {
       r.doc = await reviseWeekly(env, r.doc, task.instruction);
-      try { r.opinion = (await expertOpinion(env, "Bản tin Kế toán – Thuế tổng hợp tuần (tin pháp luật + lịch nộp báo cáo)", wkPublic(r))) || null; } catch (_) {}
+      await wkConsensus(env, r, 3 * 60e3);   // bản anh sửa cũng qua Gemini xem lại
       r.status = "draft"; await wkSave(env, r);
       return wkDraft(env, r, true);
     }
@@ -1879,7 +1898,7 @@ async function wkDraft(env, r, revised = false) {
   const lines = [
     weeklySummary(r.doc, r.subject),
     r.verified?.length ? `🔎 Em đã tự kiểm tra:\n${r.verified.slice(0, 6).map((x) => `• ${x}`).join("\n")}` : "",
-    opinionText(r.opinion),
+    consensusText(r.consensus),
     r.doc.uncertain?.length ? `❓ Cần anh xem:\n${r.doc.uncertain.slice(0, 6).map((x) => `• ${x}`).join("\n")}` : "✅ Không còn điểm nào em chưa xác nhận được.",
   ].filter(Boolean).join("\n\n");
   await hubEvent(env, { run: `wk-${r.id}`, step: "review", status: "waiting", title: `Bản nháp Bản tin Kế toán – Thuế tuần – chờ anh duyệt` });
