@@ -26,7 +26,7 @@ import { pageToken } from "./facebook.js";
 import { threadsToken } from "./social.js";
 import { tiktokPostRoutes, tiktokPostUrl, tiktokAudited } from "./tiktokpost.js";
 import { runDoctor } from "./doctor.js";
-import { weekInfo, weeklySubject, weekBulletins, writeWeekly, reviseWeekly, cleanWeekly, weeklyFacts, weeklyHtml, weeklySummary } from "./weekly.js";
+import { weekInfo, weeklySubject, weekBulletins, writeWeekly, reviseWeekly, cleanWeekly, weeklyFacts, weeklyHtml, weeklySummary, sendDateFor, urgentLines } from "./weekly.js";
 import { writeDiemMoi, reviseDiemMoi, diemMoiFacts, finalizeDiemMoi, renderDiemMoi, nextDiemMoiNumber, diemMoiFileName, diemMoiCaption } from "./diemmoi.js";
 import { handbookOutline, outlineText, writeHandbook, reviseHandbook, handbookFacts, finalizeDoc, renderHandbook, nextHandbookNumber, handbookFileName, handbookCaption } from "./handbook_agent.js";
 
@@ -1852,11 +1852,13 @@ async function runWeeklyTask(env, task) {
       return wkDraft(env, r, true);
     }
     if (task.type === "wk_ok") {
-      r.doc = cleanWeekly(r.doc);   // ngày duyệt muộn: bỏ hạn vừa qua
-      r.number = weekNumber(r.week); r.fmt = 4;
+      const today = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+      r.doc.send_on = [r.doc.send_on || sendDateFor(env), today].sort().pop();   // duyệt muộn quá Thứ Ba → ghi ngày duyệt
+      r.doc = cleanWeekly(r.doc);   // bỏ hạn không còn sau ngày gửi khách
+      r.number = weekNumber(r.week); r.fmt = 5;
       const pdf = await htmlToPdf(env, weeklyHtml(env, r.doc, { number: r.number, subject: r.subject }));
       const letter = { id: r.id, number: r.number, subject: r.subject, question: "Tổng hợp tin pháp luật nổi bật trong tuần và lịch nộp báo cáo sắp đến hạn", created_at: r.created_at, approved_at: new Date().toISOString(),
-        data: { kind: "tong_hop_tuan", conclusion: r.doc.news.map((n) => n.head).join(" "), key_points: r.doc.news.map((n) => n.head), recommendations: r.doc.recommendations, legal_basis: [] } };
+        data: { kind: "tong_hop_tuan", send_on: r.doc.send_on || "", urgent: urgentLines(r.doc), conclusion: r.doc.news.map((n) => n.head).join(" "), key_points: r.doc.news.map((n) => n.head), recommendations: r.doc.recommendations, legal_basis: [] } };
       await saveLetter(env, letter, pdf);
       const mytht = await syncLetter(env, letter, pdf);
       r.status = "approved"; r.approved_at = letter.approved_at; await wkSave(env, r);
@@ -1886,22 +1888,26 @@ async function wkDraft(env, r, revised = false) {
 
 // Một lần (19/12/2026): bản tổng hợp tuần → "BẢN TIN KẾ TOÁN – THUẾ", số hiệu riêng …/THT-BT (TTMM/YYYY = tuần, tháng, năm), bỏ "(từ ngày … đến ngày …)" ở tiêu đề → dựng lại PDF, cập nhật kho + My THT
 async function fixWeeklySubjects(env) {
-  const first = await env.DB.prepare("INSERT INTO kv (k, v) VALUES (?, '1') ON CONFLICT(k) DO NOTHING").bind("mig:wk-subject-v4").run();
+  const first = await env.DB.prepare("INSERT INTO kv (k, v) VALUES (?, '1') ON CONFLICT(k) DO NOTHING").bind("mig:wk-subject-v5").run();
   if (!first.meta?.changes) return;
   const rows = (await env.DB.prepare("SELECT k, v FROM kv WHERE k LIKE ?").bind("wk:wk%").all()).results || [];
-  const recs = rows.map((x) => JSON.parse(x.v || "null")).filter((r) => r?.week && r.fmt !== 4)
+  const recs = rows.map((x) => JSON.parse(x.v || "null")).filter((r) => r?.week && r.fmt !== 5)
     .sort((a, b) => String(a.approved_at || "9").localeCompare(String(b.approved_at || "9")));
   for (const r of recs) {
-    r.subject = weeklySubject(r.week); r.fmt = 4;
-    if (r.status === "approved" && r.number && r.doc) { r.oldNumber = r.number; r.number = weekNumber(r.week); }
+    r.subject = weeklySubject(r.week); r.fmt = 5;
+    if (r.status === "approved" && r.number && r.doc) {
+      r.oldNumber = r.number; r.number = weekNumber(r.week);
+      r.doc.send_on = r.doc.send_on || sendDateFor(env, new Date(Date.parse(r.approved_at || Date.now()) + 7 * 3600e3).toISOString().slice(0, 10));
+      r.doc = cleanWeekly(r.doc);   // ngày gửi Thứ Ba: bỏ hạn không còn sau ngày đó, cảnh báo hạn gấp
+    }
     await wkSave(env, r);
     if (r.status !== "approved" || !r.number || !r.doc) continue;
     const pdf = await htmlToPdf(env, weeklyHtml(env, r.doc, { number: r.number, subject: r.subject }));
     const letter = { id: r.id, number: r.number, subject: r.subject, question: "Tổng hợp tin pháp luật nổi bật trong tuần và lịch nộp báo cáo sắp đến hạn", created_at: r.created_at, approved_at: r.approved_at,
-      data: { kind: "tong_hop_tuan", conclusion: r.doc.news.map((n) => n.head).join(" "), key_points: r.doc.news.map((n) => n.head), recommendations: r.doc.recommendations, legal_basis: [] } };
+      data: { kind: "tong_hop_tuan", send_on: r.doc.send_on || "", urgent: urgentLines(r.doc), conclusion: r.doc.news.map((n) => n.head).join(" "), key_points: r.doc.news.map((n) => n.head), recommendations: r.doc.recommendations, legal_basis: [] } };
     await saveLetter(env, letter, pdf);
     const mytht = await syncLetter(env, letter, pdf);
-    await sendDocument(env, r.chat, pdf, letterFileName(letter), "application/pdf", `✏️ Đã đổi số ${r.oldNumber} → Bản tin Kế toán – Thuế số ${r.number} (đổi tên loại văn bản, bỏ “từ ngày … đến ngày …” ở tiêu đề)\nV/v: ${r.subject}\n📁 ${mytht}`);
+    await sendDocument(env, r.chat, pdf, letterFileName(letter), "application/pdf", `✏️ Cập nhật Bản tin Kế toán – Thuế số ${r.number}${r.oldNumber !== r.number ? ` (trước là ${r.oldNumber})` : ""}: ghi ngày gửi khách ${r.doc.send_on.split("-").reverse().join("/")}, chỉ giữ hạn còn sau ngày đó, cảnh báo hạn trong 7 ngày\nV/v: ${r.subject}\n📁 ${mytht}`);
   }
 }
 
