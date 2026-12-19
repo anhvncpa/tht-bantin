@@ -95,7 +95,7 @@ Gọi công cụ weekly_letter đúng một lần.`;
 export async function writeWeekly(env, w, bulletins, note = "") {
   const today = isoVN();
   const tools = [{ type: "web_search_20250305", name: "web_search", max_uses: Number(env.WEEKLY_SEARCH_MAX || 8),
-    allowed_domains: [...AGENT_DOMAINS, "moh.gov.vn", "nso.gov.vn", "gso.gov.vn", "thuvienphapluat.vn", "luatvietnam.vn"] }, WK_TOOL];
+    allowed_domains: [...new Set([...AGENT_DOMAINS, "thuvienphapluat.vn", "luatvietnam.vn"])] }, WK_TOOL];
   const system = SYSTEM(today, w);
   let messages = [{ role: "user", content: `Các bản tin THT đã đăng/duyệt trong tuần:\n${bulletins.length ? bulletins.join("\n\n") : "(tuần này chưa có bản tin nào – hãy tự tra tin nổi bật trong tuần trên trang chính thức)"}${note ? `\n\nGhi chú của anh: ${note}` : ""}` }];
   for (let turn = 0; turn < 5; turn++) {
