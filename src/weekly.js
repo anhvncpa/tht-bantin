@@ -14,6 +14,16 @@ const isoVN = (ms = Date.now()) => new Date(ms + VN).toISOString().slice(0, 10);
 const dmy = (iso) => iso.split("-").reverse().join("/");
 const dm = (iso) => iso.split("-").reverse().slice(0, 2).join("/");
 
+// Ngày gửi khách: Thứ Ba sau buổi tổng hợp cuối tuần (WEEKLY_SEND_DOW, 0 = CN … 2 = Thứ Ba). Hạn nộp phải còn SAU ngày này.
+export function sendDateFor(env = {}, iso = isoVN()) {
+  const dow = Number(env.WEEKLY_SEND_DOW ?? 2), t = Date.parse(`${iso}T00:00:00Z`);
+  const add = (dow - new Date(t).getUTCDay() + 7) % 7;
+  return new Date(t + add * 86400e3).toISOString().slice(0, 10);
+}
+const maxIso = (a, b) => (a > b ? a : b);
+const daysBetween = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400e3);
+export const URGENT_DAYS = 7;
+
 // Tuần chứa ngày `iso` (Thứ Hai → Chủ nhật) + số thứ tự tuần trong tháng (tuần 1 = tuần chứa ngày 01)
 export function weekInfo(iso = isoVN()) {
   const t = Date.UTC(...iso.split("-").map((x, i) => Number(x) - (i === 1 ? 1 : 0)));
@@ -84,47 +94,49 @@ const WK_TOOL = {
   },
 };
 
-const SYSTEM = (today, w) => `Bạn là chuyên gia tư vấn thuế – kế toán – lao động của Công ty TNHH Kiểm toán và Tư vấn THT. Hôm nay ${dmy(today)} (${DOW[new Date(today).getUTCDay()]}).
+const SYSTEM = (today, w, send) => `Bạn là chuyên gia tư vấn thuế – kế toán – lao động của Công ty TNHH Kiểm toán và Tư vấn THT. Hôm nay ${dmy(today)} (${DOW[new Date(today).getUTCDay()]}). Bản tin được duyệt cuối tuần và GỬI EMAIL cho khách vào ${DOW[new Date(send).getUTCDay()]} ${dmy(send)}.
 Nhiệm vụ: soạn BẢN TIN KẾ TOÁN – THUẾ TỔNG HỢP TUẦN (từ ${dmy(w.from)} đến ${dmy(w.to)}) gửi email chung cho mọi khách hàng; người đọc là Giám đốc, Kế toán trưởng – cần nắm nhanh tin chính.
 1) Tin nổi bật: chọn 3–6 tin quan trọng nhất từ các bản tin THT đã đăng trong tuần (cung cấp bên dưới); có thể bổ sung tin rất quan trọng ban hành trong tuần mà THT chưa đăng (tra trên trang chính thức). Viết ngắn, có số hiệu đầy đủ, con số, hiệu lực.
-2) Lịch nộp báo cáo: dùng web_search tra các thời hạn trong khoảng 45 ngày tới. Ngoài thuế (khai/nộp tháng, quý, gia hạn), PHẢI xét các báo cáo khác doanh nghiệp hay quên: báo cáo lao động/tiền lương/cho thuê lại lao động gửi Sở Nội vụ; báo cáo thống kê; báo cáo y tế lao động, an toàn vệ sinh lao động, tai nạn lao động; báo cáo PCCC; đóng BHXH, BHYT, BHTN, kinh phí công đoàn. CHỈ ghi hạn còn chưa tới (sau ngày ${dmy(today)}). Ngày nghỉ: theo quy định lùi sang ngày làm việc tiếp theo (thuế) – ghi chú rõ.
+2) Lịch nộp báo cáo: dùng web_search tra các thời hạn từ sau ngày gửi ${dmy(send)} đến khoảng 45 ngày sau đó (đặc biệt các hạn trong 7 ngày đầu – cần cảnh báo). Ngoài thuế (khai/nộp tháng, quý, gia hạn), PHẢI xét các báo cáo khác doanh nghiệp hay quên: báo cáo lao động/tiền lương/cho thuê lại lao động gửi Sở Nội vụ; báo cáo thống kê; báo cáo y tế lao động, an toàn vệ sinh lao động, tai nạn lao động; báo cáo PCCC; đóng BHXH, BHYT, BHTN, kinh phí công đoàn. CHỈ ghi hạn còn chưa tới tại ngày khách nhận email (sau ngày ${dmy(send)}); hạn rơi vào trước hoặc đúng ngày ${dmy(send)} thì BỎ (khách nhận thư đã quá hạn). Ngày nghỉ: theo quy định lùi sang ngày làm việc tiếp theo (thuế) – ghi chú rõ.
 3) Khuyến nghị: 2–4 việc cụ thể nhất.
 Quy tắc: chỉ dùng văn bản đang có hiệu lực; không bịa số hiệu, ngày, con số; điểm nào không chắc thì bỏ khỏi thư và ghi vào 'uncertain'. Văn phong hành chính, trang trọng, câu ngắn; xưng THT – gọi Quý Khách hàng. Không nêu tên doanh nghiệp cụ thể.
 Gọi công cụ weekly_letter đúng một lần.`;
 
 export async function writeWeekly(env, w, bulletins, note = "") {
-  const today = isoVN();
+  const today = isoVN(), send = sendDateFor(env, today);
   const tools = [{ type: "web_search_20250305", name: "web_search", max_uses: Number(env.WEEKLY_SEARCH_MAX || 8),
     allowed_domains: [...new Set([...AGENT_DOMAINS, "thuvienphapluat.vn", "luatvietnam.vn"])] }, WK_TOOL];
-  const system = SYSTEM(today, w);
+  const system = SYSTEM(today, w, send);
   let messages = [{ role: "user", content: `Các bản tin THT đã đăng/duyệt trong tuần:\n${bulletins.length ? bulletins.join("\n\n") : "(tuần này chưa có bản tin nào – hãy tự tra tin nổi bật trong tuần trên trang chính thức)"}${note ? `\n\nGhi chú của anh: ${note}` : ""}` }];
   for (let turn = 0; turn < 5; turn++) {
     const msg = await claude(env, { model: modelFor(env, "strong"), max_tokens: 12000, system, tools, messages });
     const rep = msg.content.find((b) => b.type === "tool_use" && b.name === WK_TOOL.name)?.input;
-    if (rep) return cleanWeekly(rep, today);
+    if (rep) return cleanWeekly({ ...rep, send_on: send }, send);
     messages = [...messages, { role: "assistant", content: msg.content }];
     if (msg.stop_reason === "pause_turn") continue;
     messages.push({ role: "user", content: "Gọi công cụ weekly_letter ngay với những gì đã tra được." });
     const fin = await claude(env, { model: modelFor(env, "strong"), max_tokens: 12000, system, tools: [WK_TOOL], tool_choice: { type: "tool", name: WK_TOOL.name }, messages });
     const r2 = fin.content.find((b) => b.type === "tool_use")?.input;
-    if (r2) return cleanWeekly(r2, today);
+    if (r2) return cleanWeekly({ ...r2, send_on: send }, send);
   }
   throw new Error("Không tổng hợp được bản tin tuần");
 }
 
 export async function reviseWeekly(env, doc, instruction) {
-  const { dropped, ...content } = doc;
+  const { dropped, send_on, ...content } = doc;
   const msg = await claude(env, { model: modelFor(env, "strong"), max_tokens: 12000,
-    system: "Bạn biên tập Bản tin Kế toán – Thuế tổng hợp tuần của THT. Sửa đúng yêu cầu, giữ nguyên phần không bị yêu cầu sửa, không bịa số hiệu/con số, giữ văn phong hành chính ngắn gọn. Chỉ giữ thời hạn chưa đến. Gọi công cụ weekly_letter với TOÀN BỘ nội dung sau khi sửa.",
+    system: `Bạn biên tập Bản tin Kế toán – Thuế tổng hợp tuần của THT. Sửa đúng yêu cầu, giữ nguyên phần không bị yêu cầu sửa, không bịa số hiệu/con số, giữ văn phong hành chính ngắn gọn. Chỉ giữ thời hạn còn sau ngày gửi khách ${dmy(send_on || sendDateFor(env))}. Gọi công cụ weekly_letter với TOÀN BỘ nội dung sau khi sửa.`,
     tools: [WK_TOOL], tool_choice: { type: "tool", name: WK_TOOL.name },
     messages: [{ role: "user", content: `Nội dung hiện tại:\n${JSON.stringify(content)}\n\nYêu cầu sửa: ${instruction}` }] });
   const r = msg.content.find((b) => b.type === "tool_use")?.input;
   if (!r) throw new Error("Không sửa được bản tin tuần");
-  return cleanWeekly(r, isoVN());
+  const send = maxIso(send_on || sendDateFor(env), isoVN());
+  return cleanWeekly({ ...r, send_on: send }, send);
 }
 
-// Bỏ hạn đã qua / sai định dạng, sắp theo ngày (kiểm tra bằng code, không phụ thuộc AI)
-export function cleanWeekly(d, today = isoVN()) {
+// Bỏ hạn không còn sau ngày gửi khách / sai định dạng, sắp theo ngày (kiểm tra bằng code, không phụ thuộc AI)
+export function cleanWeekly(d, cutoff = d.send_on || isoVN()) {
+  const today = maxIso(cutoff, isoVN());
   const dropped = [];
   const deadlines = arr(d.deadlines).filter((x) => {
     const ok = /^\d{4}-\d{2}-\d{2}$/.test(x.due || "") && x.due > today;
@@ -140,6 +152,10 @@ const dueText = (x) => {
   return x.note ? `${base} (${x.note})` : base;
 };
 
+// Các hạn gấp (≤ 7 ngày sau ngày gửi) – đưa vào lời gửi email
+export const urgentLines = (d) => arr(d.deadlines).filter((x) => d.send_on && daysBetween(d.send_on, x.due) <= URGENT_DAYS)
+  .map((x) => `${x.task.split(" – ")[0]}: ${x.kind === "trước ngày" ? "trước ngày" : "chậm nhất ngày"} ${dmy(x.due)}`);
+
 export const weeklyFacts = (d) => [
   ...arr(d.news).map((n) => `${n.head} ${n.detail} Hiệu lực: ${n.effective}.`),
   ...arr(d.deadlines).map((x) => `Hạn ${x.kind} ${dmy(x.due)}: ${x.task} (${x.who}; nộp tại ${x.where})`),
@@ -147,22 +163,26 @@ export const weeklyFacts = (d) => [
 
 export function weeklyHtml(env, d, meta) {
   const news = arr(d.news).map((n, i) => `<tr><td class="c">${i + 1}</td><td><b>${esc(n.head)}</b> ${esc(n.detail)}</td><td>${esc(n.effective)}</td><td>${esc(n.action)}</td></tr>`).join("");
-  const dl = arr(d.deadlines).map((x, i) => `<tr><td class="c">${i + 1}</td><td>${esc(dueText(x))}</td><td>${esc(x.task)}</td><td>${esc(x.who)}</td><td>${esc(x.where)}</td></tr>`).join("");
+  const send = d.send_on || isoVN();
+  const left = (x) => daysBetween(send, x.due);
+  const urgent = arr(d.deadlines).filter((x) => left(x) <= URGENT_DAYS);
+  const dl = arr(d.deadlines).map((x, i) => `<tr${left(x) <= URGENT_DAYS ? ' style="background:#FFF4F2"' : ""}><td class="c">${i + 1}</td><td>${esc(dueText(x))}${left(x) <= URGENT_DAYS ? `<br><b style="color:#C92A2A">⚠ Còn ${left(x)} ngày</b>` : ""}</td><td>${esc(x.task)}</td><td>${esc(x.who)}</td><td>${esc(x.where)}</td></tr>`).join("");
   const recs = arr(d.recommendations).map((x) => `<li>${esc(x)}</li>`).join("");
   let n = 0; const R = () => ["I", "II", "III"][n++];
   const body = `<p>Công ty TNHH Kiểm toán và Tư vấn THT (sau đây gọi là “THT”) trân trọng gửi Quý Khách hàng bản tổng hợp các thông tin pháp luật nổi bật trong tuần và các nghĩa vụ báo cáo sắp đến hạn, để Ban Giám đốc và bộ phận kế toán chủ động sắp xếp thực hiện.</p>
 <h2>${R()}. Tin pháp luật nổi bật trong tuần</h2>
 <table><tr><th style="width:5%">STT</th><th style="width:47%">Nội dung</th><th style="width:16%">Hiệu lực</th><th>Doanh nghiệp cần lưu ý</th></tr>${news}</table>
 ${dl ? `<h2>${R()}. Lịch nộp báo cáo và nghĩa vụ sắp đến hạn</h2>
+${urgent.length ? `<div class="note" style="border-left-color:#C92A2A;background:#FFF4F2"><p><b style="color:#C92A2A">⚠ Cảnh báo:</b> ${urgent.length} nghĩa vụ đến hạn trong ${URGENT_DAYS} ngày tới (tô đỏ trong bảng): ${urgent.map((x) => `${esc(x.task.split(" – ")[0])} (${esc(dmy(x.due))})`).join("; ")}. Đề nghị Quý Khách hàng sắp xếp hoàn thành sớm.</p></div>` : ""}
 <p>Các thời hạn dưới đây đều chưa đến tại ngày gửi Bản tin này. Ngoài báo cáo thuế, Quý Khách hàng lưu ý các báo cáo gửi cơ quan khác (lao động, thống kê, y tế, phòng cháy chữa cháy) nếu thuộc đối tượng phải thực hiện.</p>
 <table><tr><th style="width:5%">STT</th><th style="width:20%">Thời hạn</th><th style="width:37%">Nghĩa vụ</th><th style="width:20%">Đối tượng</th><th>Nơi nộp</th></tr>${dl}</table>` : ""}
 ${recs ? `<h2>${R()}. Khuyến nghị của THT</h2><ol class="lst">${recs}</ol>` : ""}`;
-  return letterShell(env, { number: meta.number, subject: meta.subject, body, heading: "BẢN TIN KẾ TOÁN – THUẾ", docWord: "Bản tin Kế toán – Thuế" });
+  return letterShell(env, { number: meta.number, subject: meta.subject, body, heading: "BẢN TIN KẾ TOÁN – THUẾ", docWord: "Bản tin Kế toán – Thuế", date: d.send_on || "" });
 }
 
 export const weeklySummary = (d, subject) => [
-  `🗞 BẢN TIN KẾ TOÁN – THUẾ TỔNG HỢP TUẦN`, `V/v: ${subject}`, "",
+  `🗞 BẢN TIN KẾ TOÁN – THUẾ TỔNG HỢP TUẦN`, `V/v: ${subject}`, d.send_on ? `📅 Ngày gửi khách (ghi trên bản tin): ${DOW[new Date(`${d.send_on}T00:00:00Z`).getUTCDay()]} ${dmy(d.send_on)}` : "", "",
   `I. ${d.news.length} tin nổi bật:`, ...d.news.map((x, i) => `${i + 1}. ${x.head}`), "",
-  `II. ${d.deadlines.length} thời hạn sắp đến:`, ...d.deadlines.map((x) => `• ${dueText(x)} – ${x.task}`),
-  d.dropped?.length ? `\n🗑 Em đã bỏ ${d.dropped.length} hạn đã qua/không rõ ngày: ${d.dropped.join("; ")}` : "",
+  `II. ${d.deadlines.length} thời hạn sắp đến:`, ...d.deadlines.map((x) => `${d.send_on && daysBetween(d.send_on, x.due) <= URGENT_DAYS ? "⚠️" : "•"} ${dueText(x)} – ${x.task}`),
+  d.dropped?.length ? `\n🗑 Em đã bỏ ${d.dropped.length} hạn đã qua hoặc rơi trước ngày gửi khách: ${d.dropped.join("; ")}` : "",
 ].filter((x) => x !== "").join("\n");
