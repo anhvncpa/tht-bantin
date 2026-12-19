@@ -130,7 +130,7 @@ th{background:#E9EEF4;font-weight:700;text-align:center}tr{break-inside:avoid}td
 export const LETTER_DISCLAIMER = "không thay thế ý kiến tư vấn cho từng trường hợp cụ thể. Mọi trường hợp cụ thể, xin vui lòng liên hệ THT để được tư vấn chi tiết.";
 
 // Khung thư dùng chung cho mọi loại Thư tư vấn: body = HTML phần nội dung (đã escape)
-export function letterShell(env, { number, subject, body, source = "được tổng hợp từ các văn bản nêu trên", caveat = "" }) {
+export function letterShell(env, { number, subject, body, source = "được tổng hợp từ các văn bản nêu trên", caveat = "", heading = "THƯ TƯ VẤN", docWord = "Thư tư vấn" }) {
   const d = vnNow(), dd = (n) => String(n).padStart(2, "0");
   const place = env.LETTER_PLACE || "Đà Nẵng";
   const title = env.LETTER_SIGNER_TITLE || "GIÁM ĐỐC";
@@ -139,11 +139,11 @@ export function letterShell(env, { number, subject, body, source = "được t�
 <div class="hd"><div class="tht">${globalThis.THTTemplates.thtLogo(false, 58)}</div><div class="now"><img src="${NOW_LOGO}" alt="NOW Accounting"></div></div>
 <div class="rule"><i style="background:#FBB040"></i><i style="background:#00A651"></i><i style="background:#ED1C24"></i><span></span></div>
 <div class="meta"><div>Số: ${esc(number)}</div><div class="d">${esc(place)}, ngày ${dd(d.getUTCDate())} tháng ${dd(d.getUTCMonth() + 1)} năm ${d.getUTCFullYear()}</div></div>
-<h1>THƯ TƯ VẤN</h1>
+<h1>${esc(heading)}</h1>
 <div class="vv">V/v: ${esc(subject)}</div>
 <div class="to"><b>Kính gửi:</b> Quý Khách hàng.</div>
 ${body}
-<p>${caveat ? esc(caveat.replace(/\s*\.?\s*$/, ". ")) : ""}Thư tư vấn mang tính thông tin chung, ${esc(source)}; ${LETTER_DISCLAIMER}</p>
+<p>${caveat ? esc(caveat.replace(/\s*\.?\s*$/, ". ")) : ""}${esc(docWord)} mang tính thông tin chung, ${esc(source)}; ${LETTER_DISCLAIMER}</p>
 <div class="end"><p>Trân trọng./.</p>
 <div class="sign"><div class="r"><div class="t">TM. CÔNG TY TNHH KIỂM TOÁN<br>VÀ TƯ VẤN THT</div><div class="t">${esc(title)}</div><div class="n">${esc(name) || "&nbsp;"}</div></div></div></div>
 <script>(async function(){try{await document.fonts.ready}catch(e){}document.body.setAttribute('data-ready','1');})();</script>
@@ -234,7 +234,7 @@ export const letterKind = (l) => (typeof l.data === "string" ? JSON.parse(l.data
 export const letterFileName = (l) => letterKind(l) === "chuyen_de"
   ? `THT_Cam-nang-Giam-doc_${l.number.replace(/\//g, "-")}.pdf`
   : letterKind(l) === "diem_moi" ? `THT_Ban-tin-chuyen-sau_${l.number.replace(/\//g, "-")}.pdf`
-  : letterKind(l) === "tong_hop_tuan" ? `THT_Thu-tu-van-tong-hop-tuan_${l.number.replace(/\//g, "-")}.pdf` : `THT_Thu-tu-van_${l.number.replace(/\//g, "-")}.pdf`;
+  : letterKind(l) === "tong_hop_tuan" ? `THT_Ban-tin-phap-luat_${l.number.replace(/\//g, "-")}.pdf` : `THT_Thu-tu-van_${l.number.replace(/\//g, "-")}.pdf`;
 
 const b64 = (bytes) => { let bin = ""; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(bin); };
 
@@ -267,8 +267,8 @@ async function pushToMyTHT(env, letter, pdf) {
 export function emailTemplate(l) {
   const vv = l.subject.charAt(0).toLowerCase() + l.subject.slice(1);
   if (letterKind(l) === "tong_hop_tuan") return {
-    subject: `[THT] Thư tư vấn số ${l.number}: ${l.subject}`,
-    body: `Kính gửi Quý Khách hàng,\n\nCông ty TNHH Kiểm toán và Tư vấn THT trân trọng gửi Quý Khách hàng Thư tư vấn số ${l.number} (đính kèm): tổng hợp các tin pháp luật nổi bật trong tuần và lịch nộp báo cáo sắp đến hạn, để Ban Giám đốc và bộ phận kế toán chủ động sắp xếp thực hiện.\n\nMọi trường hợp cụ thể, Quý Khách hàng vui lòng phản hồi email này hoặc liên hệ THT để được tư vấn chi tiết.\n\nTrân trọng,\nCông ty TNHH Kiểm toán và Tư vấn THT\nTP.HCM: (028) 3517 8796 · Đà Nẵng: 0901 144 078\nthtaudit.com.vn`,
+    subject: `[THT] Bản tin pháp luật số ${l.number}: ${l.subject}`,
+    body: `Kính gửi Quý Khách hàng,\n\nCông ty TNHH Kiểm toán và Tư vấn THT trân trọng gửi Quý Khách hàng Bản tin pháp luật số ${l.number} (đính kèm): tổng hợp các tin pháp luật nổi bật trong tuần và lịch nộp báo cáo sắp đến hạn, để Ban Giám đốc và bộ phận kế toán chủ động sắp xếp thực hiện.\n\nMọi trường hợp cụ thể, Quý Khách hàng vui lòng phản hồi email này hoặc liên hệ THT để được tư vấn chi tiết.\n\nTrân trọng,\nCông ty TNHH Kiểm toán và Tư vấn THT\nTP.HCM: (028) 3517 8796 · Đà Nẵng: 0901 144 078\nthtaudit.com.vn`,
   };
   if (letterKind(l) === "diem_moi") return {
     subject: `[THT] Bản tin chuyên sâu số ${l.number}: ${l.subject}`,
