@@ -909,6 +909,7 @@ async function scheduleList(env) {
 }
 
 async function runDue(env) {
+  try { await fixWeeklySubjects(env); } catch (e) { console.log("wk subject", e.message); }
   try { await retryLetterSync(env); } catch (e) { console.log("letter sync", e.message); }
   try { await runAudit(env); } catch (e) { console.log("audit", e.message); }
   try { if (agentChat(env)) { await flushReplies(env, engDeps(env)); await pollComments(env, engDeps(env)); } } catch (e) { console.log("engage", e.message); }
@@ -1881,4 +1882,24 @@ async function wkDraft(env, r, revised = false) {
   ].filter(Boolean).join("\n\n");
   await hubEvent(env, { run: `wk-${r.id}`, step: "review", status: "waiting", title: `Bản nháp Thư tổng hợp tuần – chờ anh duyệt` });
   return send(env, r.chat, lines.slice(0, 4000), wkDraftKb(r.id));
+}
+
+// Một lần (19/12/2026): bỏ "(từ ngày … đến ngày …)" khỏi tiêu đề các Thư tổng hợp tuần đã soạn/duyệt → dựng lại PDF, cập nhật kho thư + My THT
+async function fixWeeklySubjects(env) {
+  const first = await env.DB.prepare("INSERT INTO kv (k, v) VALUES (?, '1') ON CONFLICT(k) DO NOTHING").bind("mig:wk-subject-v1").run();
+  if (!first.meta?.changes) return;
+  const rows = (await env.DB.prepare("SELECT k, v FROM kv WHERE k LIKE ?").bind("wk:wk%").all()).results || [];
+  for (const row of rows) {
+    const r = JSON.parse(row.v || "null");
+    if (!r?.week || !/\(từ ngày/.test(r.subject || "")) continue;
+    r.subject = weeklySubject(r.week);
+    await wkSave(env, r);
+    if (r.status !== "approved" || !r.number || !r.doc) continue;
+    const pdf = await htmlToPdf(env, weeklyHtml(env, r.doc, { number: r.number, subject: r.subject }));
+    const letter = { id: r.id, number: r.number, subject: r.subject, question: "Tổng hợp tin pháp luật nổi bật trong tuần và lịch nộp báo cáo sắp đến hạn", created_at: r.created_at, approved_at: r.approved_at,
+      data: { kind: "tong_hop_tuan", conclusion: r.doc.news.map((n) => n.head).join(" "), key_points: r.doc.news.map((n) => n.head), recommendations: r.doc.recommendations, legal_basis: [] } };
+    await saveLetter(env, letter, pdf);
+    const mytht = await syncLetter(env, letter, pdf);
+    await sendDocument(env, r.chat, pdf, letterFileName(letter), "application/pdf", `✏️ Đã sửa tiêu đề Thư tư vấn số ${r.number} (bỏ “từ ngày … đến ngày …”)\nV/v: ${r.subject}\n📁 ${mytht}`);
+  }
 }
