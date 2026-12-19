@@ -56,7 +56,7 @@ export async function weekBulletins(env, w) {
 
 const WK_TOOL = {
   name: "weekly_letter",
-  description: "Nội dung Bản tin pháp luật tổng hợp tuần – ngắn gọn, tối đa 2 trang A4",
+  description: "Nội dung Bản tin Kế toán – Thuế tổng hợp tuần – ngắn gọn, tối đa 2 trang A4",
   input_schema: {
     type: "object",
     properties: {
@@ -85,7 +85,7 @@ const WK_TOOL = {
 };
 
 const SYSTEM = (today, w) => `Bạn là chuyên gia tư vấn thuế – kế toán – lao động của Công ty TNHH Kiểm toán và Tư vấn THT. Hôm nay ${dmy(today)} (${DOW[new Date(today).getUTCDay()]}).
-Nhiệm vụ: soạn BẢN TIN PHÁP LUẬT TỔNG HỢP TUẦN (từ ${dmy(w.from)} đến ${dmy(w.to)}) gửi email chung cho mọi khách hàng; người đọc là Giám đốc, Kế toán trưởng – cần nắm nhanh tin chính.
+Nhiệm vụ: soạn BẢN TIN KẾ TOÁN – THUẾ TỔNG HỢP TUẦN (từ ${dmy(w.from)} đến ${dmy(w.to)}) gửi email chung cho mọi khách hàng; người đọc là Giám đốc, Kế toán trưởng – cần nắm nhanh tin chính.
 1) Tin nổi bật: chọn 3–6 tin quan trọng nhất từ các bản tin THT đã đăng trong tuần (cung cấp bên dưới); có thể bổ sung tin rất quan trọng ban hành trong tuần mà THT chưa đăng (tra trên trang chính thức). Viết ngắn, có số hiệu đầy đủ, con số, hiệu lực.
 2) Lịch nộp báo cáo: dùng web_search tra các thời hạn trong khoảng 45 ngày tới. Ngoài thuế (khai/nộp tháng, quý, gia hạn), PHẢI xét các báo cáo khác doanh nghiệp hay quên: báo cáo lao động/tiền lương/cho thuê lại lao động gửi Sở Nội vụ; báo cáo thống kê; báo cáo y tế lao động, an toàn vệ sinh lao động, tai nạn lao động; báo cáo PCCC; đóng BHXH, BHYT, BHTN, kinh phí công đoàn. CHỈ ghi hạn còn chưa tới (sau ngày ${dmy(today)}). Ngày nghỉ: theo quy định lùi sang ngày làm việc tiếp theo (thuế) – ghi chú rõ.
 3) Khuyến nghị: 2–4 việc cụ thể nhất.
@@ -115,7 +115,7 @@ export async function writeWeekly(env, w, bulletins, note = "") {
 export async function reviseWeekly(env, doc, instruction) {
   const { dropped, ...content } = doc;
   const msg = await claude(env, { model: modelFor(env, "strong"), max_tokens: 12000,
-    system: "Bạn biên tập Bản tin pháp luật tổng hợp tuần của THT. Sửa đúng yêu cầu, giữ nguyên phần không bị yêu cầu sửa, không bịa số hiệu/con số, giữ văn phong hành chính ngắn gọn. Chỉ giữ thời hạn chưa đến. Gọi công cụ weekly_letter với TOÀN BỘ nội dung sau khi sửa.",
+    system: "Bạn biên tập Bản tin Kế toán – Thuế tổng hợp tuần của THT. Sửa đúng yêu cầu, giữ nguyên phần không bị yêu cầu sửa, không bịa số hiệu/con số, giữ văn phong hành chính ngắn gọn. Chỉ giữ thời hạn chưa đến. Gọi công cụ weekly_letter với TOÀN BỘ nội dung sau khi sửa.",
     tools: [WK_TOOL], tool_choice: { type: "tool", name: WK_TOOL.name },
     messages: [{ role: "user", content: `Nội dung hiện tại:\n${JSON.stringify(content)}\n\nYêu cầu sửa: ${instruction}` }] });
   const r = msg.content.find((b) => b.type === "tool_use")?.input;
@@ -157,11 +157,11 @@ ${dl ? `<h2>${R()}. Lịch nộp báo cáo và nghĩa vụ sắp đến hạn</h
 <p>Các thời hạn dưới đây đều chưa đến tại ngày gửi Bản tin này. Ngoài báo cáo thuế, Quý Khách hàng lưu ý các báo cáo gửi cơ quan khác (lao động, thống kê, y tế, phòng cháy chữa cháy) nếu thuộc đối tượng phải thực hiện.</p>
 <table><tr><th style="width:5%">STT</th><th style="width:20%">Thời hạn</th><th style="width:37%">Nghĩa vụ</th><th style="width:20%">Đối tượng</th><th>Nơi nộp</th></tr>${dl}</table>` : ""}
 ${recs ? `<h2>${R()}. Khuyến nghị của THT</h2><ol class="lst">${recs}</ol>` : ""}`;
-  return letterShell(env, { number: meta.number, subject: meta.subject, body, heading: "BẢN TIN PHÁP LUẬT", docWord: "Bản tin pháp luật" });
+  return letterShell(env, { number: meta.number, subject: meta.subject, body, heading: "BẢN TIN KẾ TOÁN – THUẾ", docWord: "Bản tin Kế toán – Thuế" });
 }
 
 export const weeklySummary = (d, subject) => [
-  `🗞 BẢN TIN PHÁP LUẬT TỔNG HỢP TUẦN`, `V/v: ${subject}`, "",
+  `🗞 BẢN TIN KẾ TOÁN – THUẾ TỔNG HỢP TUẦN`, `V/v: ${subject}`, "",
   `I. ${d.news.length} tin nổi bật:`, ...d.news.map((x, i) => `${i + 1}. ${x.head}`), "",
   `II. ${d.deadlines.length} thời hạn sắp đến:`, ...d.deadlines.map((x) => `• ${dueText(x)} – ${x.task}`),
   d.dropped?.length ? `\n🗑 Em đã bỏ ${d.dropped.length} hạn đã qua/không rõ ngày: ${d.dropped.join("; ")}` : "",
