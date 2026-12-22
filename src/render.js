@@ -19,7 +19,10 @@ function opts(env, qrUrl) {
     month: `${String(d.getUTCMonth() + 1).padStart(2, "0")}/${d.getUTCFullYear()}`,
     date: `Ngày ${d.getUTCDate()} tháng ${d.getUTCMonth() + 1} năm ${d.getUTCFullYear()}`,
     bilingual: env.BILINGUAL !== "0",
-    qr: qrUrl ? (size, color) => globalThis.THTQR.svg(qrUrl, size, color) : null,
+    qr: qrUrl ? (size, color) => {
+      try { return globalThis.THTQR.svg(qrUrl, size, color); }
+      catch { return globalThis.THTQR.svg(env.DEFAULT_QR_URL || "https://form.thtaudit.com.vn/", size, color); } // link quá dài → QR về form mặc định
+    } : null,
   };
 }
 
