@@ -15,7 +15,7 @@ async function toDoctor(env, text) {
   try {
     const ct = env?.CURRENT_TASK;
     if (!text || !env?.JOBS || (env.AUTOFIX_MODE || "auto") === "off" || ct?.type === "doctor" || ct?.type?.startsWith("doc_")) return;
-    if (/^\s*(🩺|↩️|✅ Bot đã)/.test(text) || !ERR_RE.test(text)) return;
+    if (/^\s*(🩺|↩️|✅ Bot đã)/.test(text) || !ERR_RE.test(String(text).split("\n").filter((l) => !/^\s*ℹ️/.test(l)).join("\n"))) return;
     await env.JOBS.send({ type: "doctor", title: String(text).slice(0, 400), detail: "", task: ct || null, source: "telegram" });
   } catch (_) {}
 }
