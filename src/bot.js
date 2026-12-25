@@ -28,7 +28,7 @@ import { threadsToken } from "./social.js";
 import { tiktokPostRoutes, tiktokPostUrl, tiktokAudited } from "./tiktokpost.js";
 import { runDoctor } from "./doctor.js";
 import { weekInfo, weeklySubject, weekBulletins, writeWeekly, reviseWeekly, cleanWeekly, weeklyFacts, weeklyHtml, weeklySummary, sendDateFor, urgentLines } from "./weekly.js";
-import { writeDiemMoi, reviseDiemMoi, diemMoiFacts, finalizeDiemMoi, renderDiemMoi, nextDiemMoiNumber, diemMoiFileName, diemMoiCaption } from "./diemmoi.js";
+import { writeDiemMoi, reviseDiemMoi, diemMoiFacts, finalizeDiemMoi, renderDiemMoi, nextDiemMoiNumber, diemMoiFileName, diemMoiCaption, diemMoiSource } from "./diemmoi.js";
 import { handbookOutline, outlineText, writeHandbook, reviseHandbook, handbookFacts, finalizeDoc, renderHandbook, nextHandbookNumber, handbookFileName, handbookCaption } from "./handbook_agent.js";
 
 // Kênh đăng: "all" = bài ảnh/chữ, "allv" = kèm các kênh video (dựng trên GitHub Actions)
@@ -180,6 +180,13 @@ export async function handleUpdate(update, env) {
   if (cmd === "/tuan" || cmd === "/tonghop") {
     await send(env, chat, "🗞 Em soạn Bản tin Kế toán – Thuế tổng hợp tuần này: gom bản tin trong tuần, tra lịch nộp báo cáo sắp đến hạn, cho Gemini duyệt độc lập (5–8 phút)…");
     return env.JOBS.send({ type: "wk_start", chat, note: m.text.replace(/^\/\S+\s{0,}/, "").trim() });
+  }
+  if (cmd === "/dmlai") {   // rà soát sâu + dựng lại Bản tin chuyên sâu gần nhất (sau khi sửa lỗi ảnh mất chữ)
+    const rows = (await env.DB.prepare("SELECT k, v FROM kv WHERE k LIKE ?").bind("dm:bt%").all()).results || [];
+    const last = rows.map((x) => JSON.parse(x.v || "null")).filter((x) => x?.doc && x.status !== "dropped").sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
+    if (!last) return send(env, chat, "Chưa có Bản tin chuyên sâu nào để dựng lại.");
+    await send(env, chat, `🔁 Em rà soát sâu lại “${last.doc.title}” (Claude × Gemini), dựng lại PDF + ảnh và cho Gemini soát từng ảnh (5–8 phút)…`);
+    return env.JOBS.send({ type: "dm_rerender", id: last.id, deep: true });
   }
   if (cmd === "/diemmoi") {
     await kvSet(env, dmAskKey(chat, uid), "1");
@@ -1654,7 +1661,7 @@ const HELP_TEXT = (env, group) => [
   "✍️ SOẠN BÀI",
   "• Gửi file/ảnh văn bản (hoặc /moi rồi gửi) → poster bản tin 1–2 trang + bài Facebook. Chú thích kèm file = ghi chú cho em.",
   "• Dán link video chính sách + 1–2 câu → bài chia sẻ có ghi nguồn + video TikTok.",
-  "• /diemmoi rồi gửi Nghị định/Thông tư → Bản tin chuyên sâu cho Kế toán trưởng & Giám đốc (PDF nhiều trang + 6–8 ảnh).",
+  "• /diemmoi rồi gửi Nghị định/Thông tư → Bản tin chuyên sâu cho Kế toán trưởng & Giám đốc (PDF nhiều trang + 6–8 ảnh). /dmlai → rà soát sâu và dựng lại bản gần nhất.",
   "• /chuyende <chủ đề> → Cẩm nang Giám đốc 8–10 trang (duyệt dàn ý trước).",
   "• /tuvan <câu hỏi> → Thư tư vấn PDF (+ poster nếu anh muốn).",
   "• /tuan → Bản tin Kế toán – Thuế tổng hợp tuần (tin nổi bật + lịch nộp báo cáo sắp đến hạn). Thứ Bảy 6:00 em tự soạn.",
@@ -1695,6 +1702,16 @@ async function onDiemMoiButton(env, chat, uid, q, id, arg) {
   if (arg === "go") { await clearKb(); await send(env, chat, "🔁 Đang soạn lại…"); return env.JOBS.send({ type: "dm_write", id }); }
   if (arg === "ok") { if (r.status === "approved") return send(env, chat, `Bản tin này đã duyệt (số ${r.number}).`); await clearKb(); await send(env, chat, "✅ Đang cấp số, dựng bản chính thức và lưu vào My THT…"); return env.JOBS.send({ type: "dm_ok", id }); }
   if (arg === "fb") { if (r.fb) return send(env, chat, `Đã đăng Facebook rồi: ${r.fb}`); await clearKb(); await send(env, chat, "📑 Đang đăng album ảnh lên Facebook…"); return env.JOBS.send({ type: "dm_fb", id }); }
+  if (arg === "fbre") { await clearKb(); r.fb_old = r.fb; r.fb = null; await dmSave(env, r); await send(env, chat, `📑 Đang đăng bộ ảnh mới lên Facebook…${r.fb_old ? `\nBài cũ (lỗi ảnh) anh tự xoá giúp em: ${r.fb_old}` : ""}`); return env.JOBS.send({ type: "dm_fb", id }); }
+  if (arg === "vid") {   // video TikTok + YouTube đặc biệt: tạo bài poster/video từ nội dung Bản tin chuyên sâu, đi luồng duyệt như bài thường
+    if (r.video_job) return send(env, chat, "🎬 Video cho bản tin này đang làm/đã làm rồi – xem bản nháp poster/video em gửi trước đó.");
+    const job = { id: crypto.randomUUID().slice(0, 8), chat_id: chat, status: "working", files: [], style: "auto", pages: "auto", quality: "best", note: diemMoiSource(r.doc), created_at: now() };
+    await saveJob(env, job);
+    await tagJob(env, kvSet, job.id, { source: "diem_moi", pillar: "deep" });
+    r.video_job = job.id; await dmSave(env, r);
+    await send(env, chat, "🎬 Em soạn bài video đặc biệt từ Bản tin chuyên sâu (poster + kịch bản video TikTok/YouTube), xong gửi anh duyệt. Duyệt xong anh bấm đăng kèm video như bài thường.");
+    return env.JOBS.send({ type: "generate", jobId: job.id });
+  }
 }
 
 async function runDiemMoiTask(env, task) {
@@ -1737,6 +1754,25 @@ async function runDiemMoiTask(env, task) {
       r.doc = d; r.verified = verified; r.status = "draft"; await dmSave(env, r);
       return dmDraft(env, r);
     }
+    if (task.type === "dm_rerender") {
+      if (task.deep) {
+        try {
+          const c = await consensusReview(env, { kind: "Bản tin chuyên sâu – điểm mới văn bản", doc: r.doc, pub: INTERNAL, revise: async (e, x, ins) => ({ ...x, ...(await reviseDiemMoi(e, x, ins)) }), budgetMs: 5 * 60e3 });
+          r.doc = c.doc; r.consensus = c.consensus; await dmSave(env, r);
+        } catch (_) {}
+      }
+      if (r.status !== "approved") return dmDraft(env, r, true);
+      const doc = finalizeDiemMoi(env, r.doc, { number: r.number, issue: r.issue });
+      const { pdf, cards } = await renderDiemMoi(env, doc, `dm/${r.id}/final`);
+      const letter = { id: r.id, number: r.number, subject: doc.title, question: doc.lead, created_at: r.created_at, approved_at: r.approved_at,
+        data: { kind: "diem_moi", conclusion: (doc.key_changes || []).map((k) => `${k.head}. ${k.text}`).join(" "), key_points: (doc.key_changes || []).map((k) => k.head), legal_basis: [{ doc: doc.doc_no, article: doc.doc_title || "" }] } };
+      await saveLetter(env, letter, pdf);
+      const mytht = await syncLetter(env, letter, pdf);
+      await sendDocument(env, r.chat, pdf, diemMoiFileName(doc), "application/pdf", `✅ Bản tin chuyên sâu số ${r.number} (đã dựng lại)\n${doc.title}\n📁 ${mytht}`);
+      await sendAlbum(env, r.chat, cards.map((b, i) => ({ name: `anh${String(i + 1).padStart(2, "0")}.png`, bytes: b })), `🖼 ${cards.length} ảnh Facebook (đã dựng lại)`);
+      let qa = null; try { qa = await posterQA(env, cards, { facebook_caption: diemMoiCaption(doc) }); } catch (_) {}
+      return send(env, r.chat, [consensusText(r.consensus), qa ? qaText(qa).replace("poster", "ảnh") : ""].filter(Boolean).join("\n\n") || "Đã dựng lại.", keyboard([[r.fb ? ["📑 Đăng lại Facebook (bộ ảnh mới)", `dm:${r.id}:fbre`] : ["📑 Đăng Facebook", `dm:${r.id}:fb`]], [["🎬 Làm video TikTok + YouTube", `dm:${r.id}:vid`]]]));
+    }
     if (task.type === "dm_revise") {
       r.doc = { ...r.doc, ...(await reviseDiemMoi(env, r.doc, task.instruction)) }; r.status = "draft"; await dmSave(env, r);
       return dmDraft(env, r, true);
@@ -1752,7 +1788,7 @@ async function runDiemMoiTask(env, task) {
       r.status = "approved"; r.approved_at = letter.approved_at; await dmSave(env, r);
       await sendDocument(env, r.chat, pdf, diemMoiFileName(doc), "application/pdf", `✅ Bản tin chuyên sâu số ${r.number} (đã duyệt)\n${doc.title}\n📁 ${mytht}`);
       await hubEvent(env, { run: RUN, step: "publish", status: /lỗi|chưa/.test(mytht) ? "info" : "done", title: `Duyệt Bản tin ${r.number}: ${doc.title}`, detail: mytht });
-      return send(env, r.chat, "Bộ ảnh đã sẵn sàng. Anh muốn đăng lên Facebook không? (em chỉ đăng khi anh bấm)", keyboard([[["📑 Đăng Facebook", `dm:${r.id}:fb`]]]));
+      return send(env, r.chat, "Bộ ảnh đã sẵn sàng. Anh muốn đăng lên Facebook không? (em chỉ đăng khi anh bấm)", keyboard([[["📑 Đăng Facebook", `dm:${r.id}:fb`]], [["🎬 Làm video TikTok + YouTube", `dm:${r.id}:vid`]]]));
     }
     if (task.type === "dm_fb") {
       const doc = finalizeDiemMoi(env, r.doc, { number: r.number, issue: r.issue });
@@ -1780,11 +1816,13 @@ async function dmDraft(env, r, revised = false) {
   const { pdf, cards } = await renderDiemMoi(env, doc, `dm/${r.id}/draft`);
   await sendDocument(env, r.chat, pdf, `NHAP_${diemMoiFileName({ number: r.id })}`, "application/pdf", `📝 BẢN NHÁP Bản tin chuyên sâu${revised ? " (đã sửa)" : ""}\n${doc.title}`);
   await sendAlbum(env, r.chat, cards.map((b, i) => ({ name: `anh${String(i + 1).padStart(2, "0")}.png`, bytes: b })), `🖼 ${cards.length} ảnh Facebook (bản nháp)`);
+  let qa = null; try { qa = await posterQA(env, cards, { facebook_caption: diemMoiCaption(doc) }); } catch (_) {}   // Gemini soát từng ảnh: tràn/mất chữ, chính tả
   const lines = [
     `📑 ${doc.doc_no}`,
     `${doc.parts.length} phần · ${doc.key_changes.length} điểm mới · ${(doc.timeline || []).length} mốc thời gian`,
     r.verified?.length ? `🔎 Em đã tự kiểm tra:\n${r.verified.slice(0, 6).map((x) => `• ${x}`).join("\n")}` : "",
     consensusText(r.consensus),
+    qa ? qaText(qa).replace("poster", "ảnh") : "",
     r.doc.uncertain?.length ? `❓ Cần anh xem:\n${r.doc.uncertain.slice(0, 6).map((x) => `• ${x}`).join("\n")}` : "✅ Không còn điểm nào em chưa xác nhận được.",
   ].filter(Boolean).join("\n\n");
   await hubEvent(env, { run: `dm-${r.id}`, step: "review", status: "waiting", title: `Bản nháp Bản tin chuyên sâu: ${doc.title} – chờ anh duyệt` });
