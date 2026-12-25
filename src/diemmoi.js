@@ -102,8 +102,28 @@ export async function reviseDiemMoi(env, doc, instruction) {
     messages: [{ role: "user", content: `Nội dung hiện tại:\n${JSON.stringify(content)}\n\nYêu cầu sửa: ${instruction}` }] });
   const r = msg.content.find((b) => b.type === "tool_use")?.input;
   if (!r) throw new Error("Không sửa được nội dung");
-  return r;
+  return mergeKeep(content, r);
 }
+
+// Bản sửa thiếu trường (AI bỏ sót card_points, key_short…) → giữ nội dung cũ, tránh ảnh/PDF bị trống
+const empty = (v) => v == null || v === "" || (Array.isArray(v) && !v.length);
+export function mergeKeep(old, neu) {
+  if (Array.isArray(old) && Array.isArray(neu)) return neu.map((x, i) => (x && typeof x === "object" && old[i] && typeof old[i] === "object" ? mergeKeep(old[i], x) : x));
+  if (!old || typeof old !== "object" || !neu || typeof neu !== "object") return empty(neu) ? old : neu;
+  const out = { ...old };
+  for (const [k, v] of Object.entries(neu)) out[k] = empty(v) ? old[k] : (old[k] && typeof old[k] === "object" ? mergeKeep(old[k], v) : v);
+  return out;
+}
+
+// Văn bản nguồn để soạn bài poster + video TikTok/YouTube "đặc biệt" từ Bản tin chuyên sâu
+export const diemMoiSource = (d) => [
+  "VIDEO ĐẶC BIỆT – BẢN TIN CHUYÊN SÂU (dành cho Kế toán trưởng, Giám đốc). Kịch bản video dài hơn bài thường, đi lần lượt từng điểm mới, có mốc thời gian và việc cần làm; poster nhiều trang nếu cần.",
+  `Văn bản: ${d.doc_no} – ${d.doc_title || ""}`, `Tiêu đề: ${d.title}`, d.lead ? `Tóm tắt: ${d.lead}` : "", d.apply_short ? `Hiệu lực/áp dụng: ${String(d.apply_short).replace(/[*][*]/g, "")}` : "",
+  "Điểm mới:", ...arr(d.key_changes).map((k, i) => `${i + 1}. ${k.head}: ${k.text}${k.ref ? ` (${k.ref})` : ""}`),
+  ...arr(d.parts).flatMap((p, i) => [`Phần ${String.fromCharCode(65 + i)} – ${p.title}: ${(p.card_points || []).join(" ")}`]),
+  arr(d.timeline).length ? "Mốc thời gian: " + arr(d.timeline).map((t) => `${t.date}: ${t.text}`).join("; ") : "",
+  arr(d.checklist_short).length ? "Việc cần làm: " + arr(d.checklist_short).join("; ") : "",
+].filter(Boolean).join("\n").replace(/[*][*]/g, "").slice(0, 8000);
 
 export const diemMoiFacts = (d) => [
   `Văn bản: ${d.doc_no} – ${d.doc_title || ""}`,
@@ -197,7 +217,7 @@ html,body{width:1080px;height:1350px;overflow:hidden}
 .slide{width:1080px;height:1350px;overflow:hidden;background:#fff;padding:72px 76px 0;display:flex;flex-direction:column;font-size:var(--f,1px)}
 .slide.dark{background:radial-gradient(120% 80% at 50% 30%,#0B4377 0%,#002C54 60%,#001D38 100%);color:#fff}
 .top{display:flex;justify-content:space-between;align-items:center;margin-bottom:40px}.pg{font-size:22px;font-weight:700;color:var(--mut)}.dark .pg{color:#9FB3C8}
-.body{flex:1;display:flex;flex-direction:column}
+.body{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column}
 .k{display:inline-block;background:var(--gold);color:var(--navy);font-weight:800;font-size:24em;letter-spacing:.08em;padding:.3em .7em;border-radius:6px;margin-bottom:26px;align-self:flex-start}
 .kl{color:var(--green);font-weight:800;font-size:24em;letter-spacing:.08em;text-transform:uppercase;margin-bottom:14px}.dark .kl{color:var(--lime)}
 h1{font-size:72em;line-height:1.12;font-weight:800;margin-bottom:26px}h2{font-size:54em;line-height:1.15;font-weight:800;color:var(--navy);margin-bottom:28px}.dark h2{color:#fff}
@@ -209,7 +229,7 @@ ul.ck2{list-style:none}ul.ck2 li{position:relative;padding-left:1.7em;margin-bot
 .cta2{display:flex;gap:30px;align-items:center;background:rgba(255,255,255,.08);border-radius:20px;padding:26px;margin-top:auto;margin-bottom:24px}.cta2 .qr{background:#fff;border-radius:16px;padding:12px;flex:none}.cta2 .qr svg{width:180px;height:180px;display:block}
 .bot{padding:24px 0 38px;display:flex;justify-content:space-between;font-size:21px;color:var(--mut);border-top:2px solid var(--line)}.dark .bot{color:#9FB3C8;border-color:rgba(255,255,255,.15)}.sw{color:var(--green);font-weight:800}.dark .sw{color:var(--lime)}`;
 // Co giãn chữ: --f giảm dần từ 1.3px tới khi nội dung lọt khung (ít chữ thì chữ to, nhiều chữ thì nhỏ lại)
-const FIT = `<script>window.__fit=function(){var s=document.querySelector('.slide'),b=s.querySelector('.body');for(var f=1.3;f>=0.62;f-=0.03){s.style.setProperty('--f',f+'px');if(b.scrollHeight<=b.clientHeight+1)break}}</script>`;
+const FIT = `<script>window.__fit=function(){var s=document.querySelector('.slide'),b=s.querySelector('.body');var ok=false;for(var f=1.3;f>=0.5;f-=0.02){s.style.setProperty('--f',f+'px');if(b.scrollHeight<=b.clientHeight+1){ok=true;break}}document.body.setAttribute('data-fit',ok?f.toFixed(2):'overflow')}</script>`;
 
 const cardShell = (d, i, n, inner, { dark = false, foot = "", swipe = "→" } = {}) => `<!doctype html><html lang="vi"><head><meta charset="utf-8">${FONTS}<style>${CARD_CSS}</style>${FIT}</head><body>
 <section class="slide${dark ? " dark" : ""}"><div class="top">${LOGO(dark, 76)}<span class="pg">${i}/${n}</span></div><div class="body">${inner}</div>
