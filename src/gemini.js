@@ -37,7 +37,14 @@ function parseJson(text) {
   const m = String(text || "").match(/```(?:json)?\s*([\s\S]*?)```/) || [null, text];
   const s = m[1].slice(m[1].search(/[\[{]/));
   try { return JSON.parse(s); } catch (_) {}
-  try { return JSON.parse(s.slice(0, s.lastIndexOf(s.trim().startsWith("[") ? "]" : "}") + 1)); } catch (_) { return null; }
+  try { return JSON.parse(s.slice(0, s.lastIndexOf(s.trim().startsWith("[") ? "]" : "}") + 1)); } catch (_) {}
+  // Gemini (có Google Search) hay viết lời dẫn chứa "[1]"… trước JSON → thử bóc theo { … } và [ … ] ngoài cùng
+  const raw = String(text || "");
+  for (const [o, c] of [["{", "}"], ["[", "]"]]) {
+    const a = raw.indexOf(o), b = raw.lastIndexOf(c);
+    if (a >= 0 && b > a) { try { return JSON.parse(raw.slice(a, b + 1)); } catch (_) {} }
+  }
+  return null;
 }
 
 // ---------------- 1) Kiểm tra chéo số liệu ----------------
