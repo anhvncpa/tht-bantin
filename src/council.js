@@ -7,6 +7,7 @@
 // Mỗi tuần: hội đồng chiến lược (người đọc + giám đốc + tăng trưởng) phản biện đề xuất chiến lược trước khi áp dụng.
 import { claude, modelFor, reviseContent } from "./claude.js";
 import { AGENT_DOMAINS } from "./agent.js";
+import { PROF_RULES } from "./mkt_store.js";
 import { crossCheck, posterFacts, mismatchesToUncertain, geminiReview } from "./gemini.js";
 
 export const PERSONAS = {
@@ -42,7 +43,7 @@ const brief = (c) => JSON.stringify({
 async function personaReview(env, key, content, extra = "") {
   const p = PERSONAS[key];
   const msg = await claude(env, { model: modelFor(env, env.COUNCIL_QUALITY || "fast"), max_tokens: 3000,
-    system: `${p.brief}\nĐây là bản nháp bài đăng của fanpage THT Audit (Công ty TNHH Kiểm toán và Tư vấn THT). Nhận xét thẳng thắn, cụ thể, ngắn gọn. Không bịa quy định pháp luật. Gọi công cụ review đúng một lần.${extra}`,
+    system: `${p.brief}\nĐây là bản nháp bài đăng của fanpage THT Audit (Công ty TNHH Kiểm toán và Tư vấn THT). Nhận xét thẳng thắn, cụ thể, ngắn gọn. Không bịa quy định pháp luật. ${PROF_RULES} Bài vi phạm quy tắc nghề thì phải nêu trong issues và đề xuất câu thay thế trong fixes. Gọi công cụ review đúng một lần.${extra}`,
     tools: [REVIEW_TOOL], tool_choice: { type: "tool", name: "review" },
     messages: [{ role: "user", content: brief(content) }] });
   const r = msg.content.find((b) => b.type === "tool_use")?.input;
@@ -119,7 +120,7 @@ export async function councilReview(env, content, opts = {}) {
   const rv = reviews.filter(Boolean);
   const corrected = checks.filter((c) => c.status === "corrected" && c.fix);
   const msg = await claude(env, { model: modelFor(env, "fast"), max_tokens: 3000,
-    system: "Bạn là Tổng biên tập fanpage THT Audit. Đọc ý kiến các thành viên hội đồng và kết quả kiểm tra thông tin, cân nhắc ý kiến trái chiều, chọn phương án tốt nhất cho người đọc và uy tín THT. Ý kiến của 🔷 Gemini (chuyên gia độc lập, key gemini) phải được xét từng ý: đúng thì đưa vào edits để sửa ngay; không đúng thì nêu ngắn lý do trong summary. Thông tin đã được người kiểm tra sửa (corrected) BẮT BUỘC đưa vào chỉ dẫn sửa. Gọi council_decision đúng một lần.",
+    system: PROF_RULES + " Câu nào vi phạm thì bắt buộc đưa vào edits để sửa. " + "Bạn là Tổng biên tập fanpage THT Audit. Đọc ý kiến các thành viên hội đồng và kết quả kiểm tra thông tin, cân nhắc ý kiến trái chiều, chọn phương án tốt nhất cho người đọc và uy tín THT. Ý kiến của 🔷 Gemini (chuyên gia độc lập, key gemini) phải được xét từng ý: đúng thì đưa vào edits để sửa ngay; không đúng thì nêu ngắn lý do trong summary. Thông tin đã được người kiểm tra sửa (corrected) BẮT BUỘC đưa vào chỉ dẫn sửa. Gọi council_decision đúng một lần.",
     tools: [SYNTH_TOOL], tool_choice: { type: "tool", name: "council_decision" },
     messages: [{ role: "user", content: JSON.stringify({ ban_nhap: JSON.parse(brief(content)), y_kien_hoi_dong: rv, kiem_tra_thong_tin: checks }) }] });
   const d = msg.content.find((b) => b.type === "tool_use")?.input || { final_score: Math.round(rv.reduce((a, r) => a + r.score, 0) / (rv.length || 1)), summary: "", edits: "" };

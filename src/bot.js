@@ -9,7 +9,9 @@ import { sendLetter, LETTER_KINDS } from "./word.js";
 import { withFbFooter, fbCaption, FB_FOOTER } from "./contact.js";
 import { withSeries, firstComment, trackPost, pollComments, replyButton, takeQuestions, shareKit, flushReplies } from "./engage.js";
 import { scout, itemSource, nextSlots, vnLabel } from "./agent.js";
-import { planWeek, ideaSource, weeklyInsights, PILLARS } from "./growth.js";
+import { planWeek, ideaSource, weeklyInsights, collectInsights, insightsText, PILLARS } from "./growth.js";
+import { closeWeek, makePlan, mondayTick, planCommand, onPlanButton, startRevision, todaysCandidates, assignItem, postponeItem, roomText } from "./marketing.js";
+import { marketingOn, isoVN, getPlan } from "./mkt_store.js";
 import { healPlan, healMessage, videoRunStatus } from "./healer.js";
 import { scoutVideos, videoSource, findVideoUrl } from "./videoscout.js";
 import { withStrategy, tagJob, markPublished, getStrategy } from "./strategy.js";
@@ -138,6 +140,7 @@ const hbFixKey = (chat, uid) => `hbfix:${chat}:${uid}`;   // đang chờ yêu c�
 const dmAskKey = (chat, uid) => `dmask:${chat}:${uid}`;   // đang chờ anh gửi file văn bản cho Bản tin chuyên sâu
 const dmFixKey = (chat, uid) => `dmfix:${chat}:${uid}`;   // đang chờ yêu cầu sửa Bản tin chuyên sâu ("<id>")
 const wkFixKey = (chat, uid) => `wkfix:${chat}:${uid}`;   // đang chờ yêu cầu sửa Bản tin Kế toán – Thuế tuần ("<id>")
+const mkFixKey = (chat, uid) => `mkfix:${chat}:${uid}`;   // đang chờ yêu cầu sửa kế hoạch tuần ("<thứ Hai của tuần>")
 const wkDraftKb = (id) => keyboard([[["✅ Duyệt – cấp số, lưu My THT", `wk:${id}:ok`]], [["✏️ Sửa", `wk:${id}:ed`], ["❌ Huỷ", `wk:${id}:x`]]]);
 const dmDraftKb = (id) => keyboard([[["✅ Duyệt – cấp số, lưu My THT", `dm:${id}:ok`]], [["✏️ Sửa", `dm:${id}:ed`], ["❌ Huỷ", `dm:${id}:x`]]]);
 const hbOutlineKb = (id) => keyboard([[["✅ Duyệt dàn ý – viết bài", `hb:${id}:go`]], [["✏️ Sửa dàn ý", `hb:${id}:eo`], ["❌ Huỷ", `hb:${id}:x`]]]);
@@ -224,6 +227,8 @@ export async function handleUpdate(update, env) {
     return env.JOBS.send({ type: "vscout", chat, manual: true });
   }
   if (cmd === "/xuhuong") { await send(env, chat, "📈 Đang nghiên cứu xu hướng tuần (1–3 phút)…"); return env.JOBS.send({ type: "trends", chat }); }
+  if (cmd === "/phong") { const r = await roomText(env, mkDeps(env, chat)); return send(env, chat, r.text, r.extra); }
+  if (cmd === "/kehoach" && marketingOn(env)) return planCommand(env, mkDeps(env, chat));
   if (cmd === "/kehoach") { await send(env, chat, "🗓 Đang lập kế hoạch nội dung tuần (2–4 phút)…"); return env.JOBS.send({ type: "plan", chat }); }
   if (cmd === "/baocao") { await send(env, chat, "📊 Đang lấy số liệu fanpage…"); return env.JOBS.send({ type: "insights", chat }); }
   if (cmd === "/moi" || cmd === "/bantin") {
@@ -278,6 +283,12 @@ export async function handleUpdate(update, env) {
     if (await kvGet(env, hbAskKey(chat, uid))) { await kvDel(env, hbAskKey(chat, uid)); return startHandbook(env, chat, m.text.trim()); }
     const rpEdit = await kvGet(env, `rpedit:${chat}:${uid}`);
     if (rpEdit) { await kvDel(env, `rpedit:${chat}:${uid}`); return replyButton(env, { ...engDeps(env), chat }, rpEdit, "ok", m.text.trim()); }
+    const mkFix = await kvGet(env, mkFixKey(chat, uid));
+    if (mkFix) {
+      await kvDel(env, mkFixKey(chat, uid));
+      await send(env, chat, "👔 Em sửa kế hoạch theo ý anh (2–4 phút)…");
+      return startRevision(env, mkDeps(env, chat), mkFix, m.text.trim());
+    }
     const wkFix = await kvGet(env, wkFixKey(chat, uid));
     if (wkFix) {
       await kvDel(env, wkFixKey(chat, uid));
@@ -338,6 +349,16 @@ async function onButton(q, env) {
   }
   await tg(env, "answerCallbackQuery", { callback_query_id: q.id });
   const [act, id, arg] = q.data.split(":");
+  if (act === "mk") {
+    const msg = { chat_id: chat, message_id: q.message.message_id };
+    const pos = await onPlanButton(env, mkDeps(env, chat), id, arg, {
+      clearKb: () => tg(env, "editMessageReplyMarkup", { ...msg, reply_markup: { inline_keyboard: [] } }),
+      editKb: (kb) => tg(env, "editMessageReplyMarkup", { ...msg, ...kb }),
+      askEdit: (wk) => kvSet(env, mkFixKey(chat, uid), wk),
+    });
+    if (String(arg).startsWith("now.")) return draftPlanItem(env, chat, id, Number(pos));
+    return;
+  }
   if (act === "ip") return pickIdeas(env, chat, q, arg);
   if (act === "av") return onAdviceButton(env, chat, uid, q, id, arg);
   if (act === "hb") return onHandbookButton(env, chat, uid, q, id, arg);
@@ -431,6 +452,7 @@ export async function processTask(task, env) {
   if (task.type === "doctor" || task.type?.startsWith("doc_")) return runDoctor(env, task, { kvGet, kvSet, chat: task.chat || agentChat(env), hubEvent });
   if (task.type === "scout") return runScout(env, task.chat, task.manual);
   if (task.type === "due") return runDue(env);
+  if (task.type === "mkt_plan") return makePlan(env, mkDeps(env, task.chat || agentChat(env)), task);
   if (task.type === "plan") return runPlan(env, task.chat);
   if (task.type === "album") return collectAlbum(env, task.chat, task.mg);
   if (task.type === "autogo") return autoGo(env, task.jobId, task.at);
@@ -444,7 +466,7 @@ export async function processTask(task, env) {
     return hubEvent(env, { run: RUN, step: "scout", status: "done", title: `Kho hiện có ${pool.length} ứng viên`, detail: pool.map((x) => `[${x.kind}] ${x.score}/10 · ${x.title}`).join("\n") });
   }
   if (task.type === "insights") return runInsights(env, task.chat);
-  if (task.type === "trends") return runTrends(env, task.chat, task.thenPlan);
+  if (task.type === "trends") return runTrends(env, task.chat, task.thenPlan, task.mktWeek);
   if (task.type === "advise") return runAdvise(env, task.chat, task.q);
   if (task.type?.startsWith("hb_")) return runHandbookTask(env, task);
   if (task.type?.startsWith("dm_")) return runDiemMoiTask(env, task);
@@ -772,6 +794,10 @@ export async function internal(request, env, url) {
     const job = await getJob(env, id);
     if (job) {
       await hubEvent(env, { run: job.id, step: "video", status: results.some((r) => /lỗi/i.test(r)) ? "error" : "done", title: (results.join(" · ") || "Luồng video đã chạy xong").slice(0, 280), detail: results.join("\n") });
+      if (results.some((r) => /^(🎵|▶️|🎞)/.test(r) && !/lỗi|bỏ qua|chế độ thử|hộp thư|private|chỉ mình tôi/i.test(r))) {
+        const mt = JSON.parse((await kvGet(env, `meta:${id}`)) || "{}");
+        if (!mt.video_at) await kvSet(env, `meta:${id}`, JSON.stringify({ ...mt, video_at: Date.now() }));
+      }
       const secs = (results.join("\n").match(/🎬 Video[^\n]*?(\d+)s/) || [])[1];
       if (secs) await kvSet(env, `vdur:${id}`, secs);
       const vobj = await env.FILES.get(`jobs/${id}/story.mp4`);
@@ -876,7 +902,8 @@ export async function setupWebhook(url, env) {
     { command: "soanlai", description: "Soạn lại bài bị lỗi gần nhất" },
     { command: "danglai", description: "Đăng lại bài gần nhất lên kênh bị lỗi" },
     { command: "xuhuong", description: "Nghiên cứu xu hướng tuần" },
-    { command: "kehoach", description: "Kế hoạch nội dung tuần" },
+    { command: "phong", description: "Phòng Marketing: tiến độ từng bài trong tuần" },
+    { command: "kehoach", description: "Xem, duyệt hoặc lập kế hoạch tuần" },
     { command: "baocao", description: "Báo cáo các kênh" },
     { command: "id", description: "Xem ID Telegram / ID nhóm" },
     { command: "help", description: "Hướng dẫn" },
@@ -917,6 +944,7 @@ async function scheduleList(env) {
 }
 
 async function runDue(env) {
+  if (marketingOn(env)) { try { await mondayTick(env, mkDeps(env, agentChat(env))); } catch (e) { console.log("marketing", e.message); } }
   try { await fixWeeklySubjects(env); } catch (e) { console.log("wk subject", e.message); }
   try { await retryLetterSync(env); } catch (e) { console.log("letter sync", e.message); }
   try { await runAudit(env); } catch (e) { console.log("audit", e.message); }
@@ -940,6 +968,21 @@ async function nextStyle(env) {
   const style = (Number((await kvGet(env, "agent:style")) || 0) % 6) + 1;
   await kvSet(env, "agent:style", String(style));
   return String(style);
+}
+
+const mkDeps = (env, chat) => ({ kvGet, kvSet, kvDel, send, keyboard, chat, poolAdd });
+// /phong → "Soạn ngay": soạn 1 bài đã duyệt mà không chờ đến ngày
+async function draftPlanItem(env, chat, week, pos) {
+  const x = (await getPlan(env, week)).find((i) => i.pos === pos);
+  if (!x || x.status !== "approved" || x.job_id) return send(env, chat, "👔 Bài này đã giao soạn rồi. Gõ /phong để xem tiến độ.");
+  const job = { id: crypto.randomUUID().slice(0, 8), chat_id: chat, status: "working", files: [], style: "auto", pages: "auto", quality: "strong", note: ideaSource(x.data), created_at: now() };
+  await saveJob(env, job);
+  await tagJob(env, kvSet, job.id, { source: "plan", pillar: x.pillar, plan_id: x.id });
+  await assignItem(env, x.id, job.id);
+  const pool = JSON.parse((await kvGet(env, "pool")) || "[]");
+  await kvSet(env, "pool", JSON.stringify(pool.filter((p) => p.data?.plan_id !== x.id)));
+  await send(env, chat, `👔 Đang soạn: ${x.title}`);
+  await env.JOBS.send({ type: "generate", jobId: job.id });
 }
 
 async function runPlan(env, chat) {
@@ -983,6 +1026,14 @@ async function pickIdeas(env, chat, q, arg) {
 async function runInsights(env, chat) {
   const fromCron = !chat;
   chat = chat || agentChat(env);
+  if (!chat) return;
+  // Xem số liệu: chỉ đọc, không chốt tuần, không đổi chiến lược
+  if (!fromCron) {
+    try { return await send(env, chat, insightsText(await collectInsights(env, kvGet, kvSet))); }
+    catch (e) { return send(env, chat, `📊 Báo cáo bị lỗi: ${e.message}\n(Thường do Page token hết hạn – cần cấp lại token có quyền pages_read_engagement.)`); }
+  }
+  // Trưởng phòng Marketing: chốt tuần → xu hướng → kế hoạch nháp, chờ báo cáo sáng thứ Hai
+  if (marketingOn(env)) return env.JOBS.send({ type: "trends", mktWeek: await closeWeek(env, mkDeps(env, chat)) });
   const RUN = `week-${dayKey()}`; env = { ...env, HUB_RUN: RUN, HUB_STEP: "weekly", HUB_LABEL: "Tự đánh giá tuần" };
   await hubEvent(env, { run: RUN, step: "weekly", status: "start", runTitle: `Tự đánh giá tuần ${dayKey().split("-").reverse().join("/")}`, title: "Lấy số liệu fanpage, tự đánh giá, điều chỉnh chiến lược" });
   if (!chat) return;
@@ -992,7 +1043,7 @@ async function runInsights(env, chat) {
 
 
 // Agent tự nghiên cứu xu hướng (CN tối sau báo cáo tuần, rồi lập kế hoạch tuần; hoặc /xuhuong)
-async function runTrends(env, chat, thenPlan = false) {
+async function runTrends(env, chat, thenPlan = false, mktWeek = "") {
   const silent = !chat;
   chat = chat || agentChat(env);
   const RUN = `week-${dayKey()}`; env = { ...env, HUB_RUN: RUN, HUB_STEP: "trend", HUB_LABEL: "Nghiên cứu xu hướng" };
@@ -1006,6 +1057,7 @@ async function runTrends(env, chat, thenPlan = false) {
     await hubEvent(env, { run: RUN, step: "trend", status: "error", title: `Nghiên cứu xu hướng lỗi: ${e.message}` });
     if (chat && !silent) await send(env, chat, `📈 Nghiên cứu xu hướng bị lỗi: ${e.message}`);
   }
+  if (mktWeek) await env.JOBS.send({ type: "mkt_plan", wk: mktWeek });
   if (thenPlan) await env.JOBS.send({ type: "plan" });
 }
 
@@ -1072,12 +1124,13 @@ function autoBlockReasons(env, job) {
   const min = Number(env.AUTO_PUBLISH_MIN_SCORE || 7);
   if (c.uncertain?.length) r.push(`còn ${c.uncertain.length} mục cần anh kiểm tra`);
   const qaBad = (c.qa?.issues || []).filter((i) => ["overflow", "typo", "mismatch"].includes(i.type)).length;
+  if (!c.qa) r.push("chưa soát được ảnh poster");
   if (qaBad) r.push(`poster còn ${qaBad} lỗi hiển thị/chính tả`);
   if (env.COUNCIL_ENABLED !== "0" && (c.panel?.score ?? 0) < min) r.push(`điểm hội đồng ${c.panel?.score ?? "?"}/10 < ${min}`);
   if (env.DRY_RUN === "1") r.push("đang chế độ thử");
   return r;
 }
-async function armAutoPublish(env, job) {
+export async function armAutoPublish(env, job) {
   if (env.AUTO_PUBLISH === "0") return "";
   const meta = JSON.parse((await kvGet(env, `meta:${job.id}`)) || "{}");
   if (!autoAll(env) && !list(env.AUTO_PUBLISH_SOURCES || "agent,plan,video,advice,weekly").includes(meta.source || "manual")) return "";
@@ -1448,27 +1501,34 @@ async function runDaily(env) {
     pool.push({ kind: "series", score: Number(env.RISK_SERIES_SCORE || 8), title: `Rủi ro thuế ngành ${t.industry}: ${t.risk}`, data: t, added: Date.now() });
   }
   await hubEvent(env, { run: RUN, step: "scout", status: "done", title: `Kho có ${pool.length} ứng viên`, detail: pool.map((x) => `[${x.kind}] ${x.score}/10 · ${x.title}`).join("\n") });
-  if (!pool.length) return hubEvent(env, { run: RUN, step: "pick", status: "done", title: "Không có ứng viên nào hôm nay" });
+  // Trưởng phòng giao việc: ngày có bài kế hoạch thì soạn đúng bài đó, chỉ nhường khi có tin rất nóng
+  const mk = marketingOn(env) ? todaysCandidates(pool, isoVN(), Number(env.MARKETING_SWAP_SCORE || 9)) : { idxs: pool.map((_, i) => i), due: null, only: null };
+  if (!mk.idxs.length) return hubEvent(env, { run: RUN, step: "pick", status: "done", title: "Không có ứng viên nào hôm nay" });
   const today = VN_DAYS[vnNow().getUTCDay()];
   hubTag(env, "pick", "Tổng biên tập chọn bài");
   const daysLeft = 7 - ((vnNow().getUTCDay() + 6) % 7);
   const recent = JSON.parse((await kvGet(env, "picks:recent")) || "[]");
   // 3) Tổng biên tập chọn 1 bài
-  let pick = null;
-  try {
-    const list = pool.map((x, i) => `${i}. [${x.kind === "news" ? "Tin văn bản" : x.kind === "video" ? "Video chính sách" : x.kind === "series" ? "Chuỗi video Rủi ro thuế theo ngành (có giọng đọc)" : "Ý tưởng kế hoạch – " + (x.data.day || "")}] điểm ${x.score}/10 · ${x.title}` +
+  let pick = mk.only == null ? null : { index: mk.only, reason: "Đúng bài của ngày trong kế hoạch tuần đã duyệt" };
+  if (!pick) try {
+    const list = mk.idxs.map((i) => [pool[i], i]).map(([x, i]) => `${i}. [${x.kind === "news" ? "Tin văn bản" : x.kind === "video" ? "Video chính sách" : x.kind === "series" ? "Chuỗi video Rủi ro thuế theo ngành (có giọng đọc)" : "Ý tưởng kế hoạch – " + (x.data.day || "")}] điểm ${x.score}/10 · ${x.title}` +
       (x.kind === "news" ? ` · ${x.data.why_hot || ""}` : x.kind === "video" ? ` · ${x.data.source || ""} · ${x.data.why_relevant || ""}` : ` · ${x.data.angle || ""}`)).join("\n");
     const msg = await claude(env, { model: modelFor(env, "fast"), max_tokens: 400,
-      system: "Bạn là Tổng biên tập fanpage THT Audit. Mỗi ngày chỉ đăng 1 bài, nên chọn bài hữu ích và kịp thời nhất cho chủ doanh nghiệp và kế toán: ưu tiên văn bản mới có hạn chót/mức phạt/ưu đãi; tránh trùng chủ đề với bài vừa đăng; xen kẽ loại bài cho phong phú. Ý tưởng kế hoạch đúng ngày hôm nay được cộng điểm. Gọi pick_today đúng một lần.",
+      system: `Bạn là Tổng biên tập fanpage THT Audit. Mỗi ngày chỉ đăng 1 bài, nên chọn bài hữu ích và kịp thời nhất cho chủ doanh nghiệp và kế toán: ưu tiên văn bản mới có hạn chót/mức phạt/ưu đãi; tránh trùng chủ đề với bài vừa đăng; xen kẽ loại bài cho phong phú. ${mk.due == null ? "Ý tưởng kế hoạch đúng ngày hôm nay được cộng điểm." : `Hôm nay đã có bài kế hoạch (số ${mk.due}); chỉ chọn tin khác khi tin đó thật sự gấp với doanh nghiệp và để sang mai là muộn.`} Gọi pick_today đúng một lần.`,
       tools: [PICK_TOOL], tool_choice: { type: "tool", name: "pick_today" },
       messages: [{ role: "user", content: `Hôm nay: ${today}. Còn ${daysLeft} ngày trong tuần.\nChỉ tiêu tuần: ${target.fb_posts} bài FB (đã soạn ${wk.fb}), ${target.videos} video (đã soạn ${wk.video}).\n` +
         `Bài gần đây (tránh trùng): ${recent.join(" | ") || "(chưa có)"}\n${env.STRATEGY_NOTES ? "Định hướng tuần: " + env.STRATEGY_NOTES + "\n" : ""}${env.TREND_NOTES ? "Xu hướng tuần: " + env.TREND_NOTES + "\n" : ""}\nỨng viên:\n${list}` }] });
     pick = msg.content.find((b) => b.type === "tool_use")?.input;
   } catch (e) { console.log("pick", e.message); }
-  let idx = Number.isInteger(pick?.index) && pool[pick.index] ? pick.index : pool.reduce((b, x, i) => (x.score > pool[b].score ? i : b), 0);
+  let idx = mk.idxs.includes(pick?.index) ? pick.index : mk.due ?? mk.idxs.reduce((b, i) => (pool[i].score > pool[b].score ? i : b));
   const chosen = pool[idx];
   const videoLeft = Math.max(0, (target.videos || 0) - wk.video);
   const withVideo = chosen.kind === "series" || (typeof pick?.with_video === "boolean" ? pick.with_video && videoLeft > 0 : videoLeft >= daysLeft || (videoLeft > 0 && chosen.score >= 8));
+  if (mk.due != null && idx !== mk.due) {   // nhường tin nóng: bài kế hoạch chuyển thành dự phòng
+    const d = pool[mk.due].data;
+    await postponeItem(env, d.plan_id, chosen.title);
+    pool[mk.due] = { ...pool[mk.due], data: { ...d, plan_day: "", day: "Dự phòng" } };
+  }
   // 4) cập nhật sổ theo dõi trước khi soạn (tránh soạn trùng nếu chạy lại)
   pool.splice(idx, 1);
   await kvSet(env, "pool", JSON.stringify(pool));
@@ -1494,7 +1554,8 @@ async function runDaily(env) {
     : ideaSource(it);
   const job = { id: crypto.randomUUID().slice(0, 8), chat_id: chat, status: "working", files: [], style: "auto", pages: "auto", quality: "strong", note, created_at: now() };
   await saveJob(env, job);
-  await tagJob(env, kvSet, job.id, { source: chosen.kind === "news" ? "agent" : "plan", pillar: it.pillar, ...meta });
+  await tagJob(env, kvSet, job.id, { source: chosen.kind === "news" ? "agent" : "plan", pillar: it.pillar, ...(it.plan_id ? { plan_id: it.plan_id } : {}), ...meta });
+  if (it.plan_id) await assignItem(env, it.plan_id, job.id);
   if (env.DAILY_HEADS === "1") await send(env, chat, head);
   await env.JOBS.send({ type: "generate", jobId: job.id });
 }
@@ -1668,11 +1729,15 @@ const HELP_TEXT = (env, group) => [
   "• /ruiro → tập mới chuỗi video Rủi ro thuế theo ngành (có giọng đọc).",
   "",
   "🤖 AGENT TỰ ĐỘNG",
-  "• Mỗi sáng 6:00 tự chọn 1 bài tốt nhất; bản nháp không duyệt sau 30 phút thì tự duyệt.",
+  marketingOn(env) ? `• 👔 Trưởng phòng Marketing: ${env.MARKETING_REPORT_TIME || "07:00"} sáng thứ Hai gửi báo cáo tuần trước và kế hoạch tuần này; anh duyệt thì em mới dùng.` : "",
+  "• Mỗi sáng 6:00 soạn 1 bài: đúng bài kế hoạch của ngày, hoặc tin nóng nhất.",
+  env.AUTO_PUBLISH === "0" ? "• Bài nào cũng chờ anh duyệt mới đăng."
+    : autoAll(env) ? `• Bản nháp không duyệt sau ${env.AUTO_PUBLISH_MIN || 30} phút thì tự duyệt.`
+    : `• Sau ${env.AUTO_PUBLISH_MIN || 30} phút không bấm, em chỉ tự đăng bài sạch (hết điểm cần kiểm tra, ảnh không lỗi, hội đồng từ ${env.AUTO_PUBLISH_MIN_SCORE || 7}/10). Bài anh tự gửi luôn chờ anh.`,
   "• Thứ Bảy 6:00: bản nháp Bản tin Kế toán – Thuế tuần gửi anh duyệt (không tự duyệt).",
   "• 🩺 Agent sửa lỗi: bot gặp lỗi thì tự đọc code, sửa, cập nhật và chạy lại bước lỗi; báo kết quả kèm nút ↩️ Hoàn tác.",
   "• Thư tư vấn, Cẩm nang, Bản tin chuyên sâu, Thư tuần đều qua Gemini kiểm tra số liệu + ý kiến độc lập, Claude tra lại điểm lệch.",
-  "• /quet tìm văn bản mới ngay · /video tìm video chính sách · /xuhuong xu hướng tuần · /kehoach kế hoạch tuần.",
+  "• /quet tìm văn bản mới ngay · /video tìm video chính sách · /xuhuong xu hướng tuần · /kehoach kế hoạch tuần · /phong tiến độ từng bài.",
   "",
   "📊 THEO DÕI & SỬA",
   "• /lich lịch đăng · /baocao số liệu fanpage · /danglai đăng lại bài gần nhất lên kênh lỗi · /soanlai soạn lại bài lỗi · /tiktokpage link đăng TikTok · /id xem ID.",

@@ -57,6 +57,15 @@ TG_ALLOWED_IDS = "1175652586,616501324"               # ID Telegram được dù
 TG_ALLOWED_CHATS = "-5505623108" # ID nhóm Telegram được dùng bot (gõ /id trong nhóm)
 THT_ADDRESS = "Trụ sở: 25 Hoàng Hoa Thám, P. Gia Định, TP. HCM · CN Đà Nẵng: 312 Lê Đại Hành, P. Cẩm Lệ, TP. Đà Nẵng"
 WORD_AUTO = "1"
+# Phòng Marketing (Trưởng phòng): kế hoạch tuần chờ anh duyệt, báo cáo sáng thứ Hai
+MARKETING_ENABLED = "1"                     # "0" = quay về cách chạy cũ (Chủ nhật tự lập và tự áp dụng)
+MARKETING_REPORT_TIME = "07:00"             # giờ gửi báo cáo + kế hoạch sáng thứ Hai (giờ VN)
+MARKETING_REMIND_TIME = "14:00"             # nhắc 1 lần nếu chưa duyệt
+MARKETING_SWAP_SCORE = "9"                  # tin văn bản từ điểm này mới được chen vào ngày đã có bài kế hoạch
+# Tự đăng khi anh không bấm: chỉ bài SẠCH (không còn điểm cần kiểm tra, đã soát ảnh không lỗi, hội đồng từ 7/10)
+AUTO_PUBLISH_ALL = "0"                      # "1" = tự đăng mọi bài sau 30 phút như trước
+AUTO_PUBLISH_SOURCES = "agent,plan,video,weekly"   # bài anh tự gửi và poster từ /tuvan luôn chờ anh duyệt
+AUTO_PUBLISH_MIN_SCORE = "7"
 AGENT_ENABLED = "1"                         # 0 = tắt tự quét tin
 AGENT_CHAT_ID = "-5505623108"               # nhóm nhận tin Agent tìm được để duyệt
 AGENT_MAX_PER_SCAN = "2"                    # tối đa số bản tin soạn mỗi lần quét

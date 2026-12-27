@@ -19,7 +19,7 @@ export async function markPublished(env, kvGet, kvSet, jobId, postUrl, style) {
   const meta = JSON.parse((await kvGet(env, `meta:${jobId}`)) || "{}");
   const postId = String(postUrl || "").split("/").pop();
   const hour = new Date(Date.now() + VN).getUTCHours();
-  await kvSet(env, `meta:${jobId}`, JSON.stringify({ ...meta, style, published: true, post_id: postId, hour }));
+  await kvSet(env, `meta:${jobId}`, JSON.stringify({ ...meta, style, published: true, published_at: meta.published_at || Date.now(), post_id: postId, hour }));
   if (postId) await kvSet(env, `post:${postId}`, jobId);
 }
 
@@ -74,7 +74,8 @@ const TOOL = {
 };
 
 // rows: bài FB tuần qua [{title, re, co, sh, score, hourVN, post_id}] ; followers/delta
-export async function weeklyReview(env, kvGet, kvSet, { rows, followers, delta, channels = {} }) {
+// apply = false: chỉ trả đề xuất, chờ anh duyệt (marketing.js); apply = true: áp dụng ngay như trước
+export async function weeklyReview(env, kvGet, kvSet, { rows, followers, delta, channels = {} }, { apply = true } = {}) {
   const since = new Date(Date.now() - 7 * 86400e3).toISOString();
   const jobs = (await env.DB.prepare("SELECT id, status, style FROM jobs WHERE created_at >= ?").bind(since).all()).results || [];
   const bySource = {};
@@ -111,7 +112,7 @@ export async function weeklyReview(env, kvGet, kvSet, { rows, followers, delta, 
     messages: [{ role: "user", content: JSON.stringify(data) }],
   });
   let st = msg.content.find((b) => b.type === "tool_use")?.input;
-  if (!st) return "";
+  if (!st) return null;
   // Hội đồng chiến lược phản biện → Trưởng nhóm tăng trưởng chốt bản cuối
   let councilLines = "";
   if (env.COUNCIL_ENABLED !== "0") {
@@ -128,18 +129,22 @@ export async function weeklyReview(env, kvGet, kvSet, { rows, followers, delta, 
     } catch (_) {}
   }
   const { evaluation, what_worked, what_to_change, ...strategy } = st;
-  await kvSet(env, "growth:strategy", JSON.stringify(strategy));
-  await kvSet(env, "growth:learnings", [...(what_worked || []).map((x) => `+ ${x}`), ...(what_to_change || []).map((x) => `→ ${x}`), strategy.content_notes].filter(Boolean).join("\n"));
+  const learnings = [...(what_worked || []).map((x) => `+ ${x}`), ...(what_to_change || []).map((x) => `→ ${x}`), strategy.content_notes].filter(Boolean).join("\n");
+  if (apply) {
+    await kvSet(env, "growth:strategy", JSON.stringify(strategy));
+    await kvSet(env, "growth:learnings", learnings);
+  }
   const mix = strategy.pillar_mix;
   const draftLine = Object.entries(bySource).map(([k, v]) => `${{ agent: "agent", plan: "kế hoạch", video: "video", manual: "anh gửi" }[k] || k} ${v.published}/${v.drafts} duyệt`).join(" · ");
-  return [
+  const text = [
     `\n🧠 Em tự đánh giá tuần qua:\n${evaluation}`,
     councilLines ? `🗣 Hội đồng bàn bạc:\n${councilLines}` : "",
     draftLine ? `📝 Bản nháp: ${draftLine}` : "",
     what_worked?.length ? `✅ Hiệu quả:\n${what_worked.map((x) => `• ${x}`).join("\n")}` : "",
     what_to_change?.length ? `🔧 Cần đổi:\n${what_to_change.map((x) => `• ${x}`).join("\n")}` : "",
-    `📈 Em tự điều chỉnh cho tuần tới:\n• Giờ vàng: ${strategy.best_slots.join(", ")}\n• Kế hoạch 7 bài: ${mix.hot} tin nóng, ${mix.qa} giải đáp, ${mix.cal} lịch thuế, ${mix.err} sai lầm thường gặp, ${mix.tool} công cụ\n` +
+    `📈 ${apply ? "Em tự điều chỉnh" : "Đề xuất điều chỉnh"} cho tuần tới:\n• Giờ vàng: ${strategy.best_slots.join(", ")}\n• Kế hoạch 7 bài: ${mix.hot} tin nóng, ${mix.qa} giải đáp, ${mix.cal} lịch thuế, ${mix.err} sai lầm thường gặp, ${mix.tool} công cụ\n` +
       `• Agent: chỉ soạn tin từ ${strategy.agent_min_score}/10, tối đa ${strategy.agent_max_per_scan} tin/lần quét · video ${strategy.video_per_day ? "1/ngày" : "tạm dừng"}\n` +
       `• Chỉ tiêu: ${strategy.weekly_targets.fb_posts} bài Facebook, ${strategy.weekly_targets.videos} video${strategy.preferred_styles?.length ? `\n• Ưu tiên mẫu: ${strategy.preferred_styles.join(", ")}` : ""}${strategy.format_notes ? `\n• Hình thức: ${strategy.format_notes}` : ""}`,
   ].filter(Boolean).join("\n\n");
+  return { text, strategy, learnings, evaluation, what_worked: what_worked || [], what_to_change: what_to_change || [] };
 }

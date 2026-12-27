@@ -136,10 +136,30 @@ pre{white-space:pre-wrap;word-break:break-word;background:var(--soft);padding:10
         <div class="card kpi"><div class="v ${t.errors_24h ? "s-error" : ""}">${t.errors_24h}</div><div class="l">Lỗi 24 giờ qua</div></div>
         <div class="card kpi"><div class="v">${money(t.cost_month)}</div><div class="l">Chi phí AI tháng này (ước tính)</div></div>
       </div>
+      <a class="card section" href="#/room/marketing" style="display:flex;gap:12px;align-items:center;text-decoration:none;margin-bottom:16px"><span class="ico">👔</span><span style="flex:1"><b>Phòng Marketing</b><br><span class="small muted">Vai trò từng agent, kế hoạch tuần và tiến độ từng bài</span></span><span class="muted">→</span></a>
       <div class="grid"><div class="card section"><h2>AI Agent (${d.agents.length})</h2><div class="agents">${agents}</div></div>
       <div class="card section"><h2>Hoạt động gần đây</h2><ul class="feed">${feed}</ul></div></div>`);
     bindShell();
     document.querySelectorAll("[data-a]").forEach((b) => (b.onclick = () => (location.hash = "#/agent/" + b.dataset.a)));
+    document.querySelectorAll("[data-r]").forEach((b) => (b.onclick = () => (location.hash = "#/run/" + encodeURIComponent(b.dataset.r))));
+  }
+
+  async function roomView() {
+    const d = await api("/room/marketing"), k = d.kpi;
+    const roles = d.roles.map((r) => {
+      const l = r.last, st = r.off || !l ? "idle" : l.status === "start" && Date.now() - Date.parse(l.ts) > 30 * 60e3 ? "idle" : l.status === "info" ? "done" : l.status;
+      return `<${l ? "button" : "div"} class="agent" ${l ? `data-r="${esc(l.run_id)}"` : ""} style="${r.off ? "opacity:.5" : ""}"><div class="ico">${esc(r.icon)}</div><div style="min-width:0;flex:1">
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="name">${esc(r.name)}</span>${r.off ? '<span class="pill s-idle">Chưa bật</span>' : pill(st)}</div>
+        <div class="now">${esc(l ? l.title : r.job)}</div>
+        ${r.off ? "" : `<div class="small muted" style="margin-top:4px">${l ? ago(l.ts) + " · " : ""}7 ngày: ${r.events} việc${r.errors ? `, <span class="s-error">${r.errors} lỗi</span>` : ""} · ${money(r.cost)}</div>`}</div></${l ? "button" : "div"}>`;
+    }).join("");
+    const rows = d.plan.map((x) => `<tr ${x.job_id ? `class="click" data-r="${esc(x.job_id)}"` : ""}><td>${esc(x.day)}</td><td>${esc(x.title)}${x.note ? `<div class="small muted">${esc(x.note)}</div>` : ""}</td><td>${esc(x.state)}</td><td class="hide-sm">${esc(x.owner)}</td></tr>`).join("") || `<tr><td colspan="4" class="empty">Tuần này chưa có kế hoạch.</td></tr>`;
+    $("#app").innerHTML = shell(`<div class="crumbs"><a href="#/">Tổng quan</a><span class="muted">›</span><span>👔 Phòng Marketing · tuần ${esc(d.week)}</span></div>
+      <div class="kpis"><div class="card kpi"><div class="v">${k.posts}</div><div class="l">Bài đã đăng tuần này</div></div><div class="card kpi"><div class="v">${k.videos}</div><div class="l">Bài có video đã đăng</div></div>
+      <div class="card kpi"><div class="v s-waiting">${k.waiting}</div><div class="l">Chờ anh duyệt</div></div><div class="card kpi"><div class="v">${money(k.cost)}</div><div class="l">Chi phí AI tuần này (ước tính)</div></div></div>
+      <div class="grid"><div class="card section"><h2>Vai trò</h2><div class="agents">${roles}</div></div>
+      <div class="card section"><h2>Kế hoạch tuần</h2><table><thead><tr><th>Ngày</th><th>Bài</th><th>Trạng thái</th><th class="hide-sm">Đang giữ việc</th></tr></thead><tbody>${rows}</tbody></table></div></div>`, "Phòng Marketing");
+    bindShell();
     document.querySelectorAll("[data-r]").forEach((b) => (b.onclick = () => (location.hash = "#/run/" + encodeURIComponent(b.dataset.r))));
   }
 
@@ -188,6 +208,7 @@ pre{white-space:pre-wrap;word-break:break-word;background:var(--soft);padding:10
     try {
       if ((m = h.match(/^agent\/(.+)$/))) await agentView(m[1]);
       else if ((m = h.match(/^run\/(.+)$/))) await runView(decodeURIComponent(m[1]));
+      else if (h === "room/marketing") await roomView();
       else await home();
     } catch (e) { if (e.message !== "auth") { $("#app").innerHTML = shell(`<div class="card empty">Không tải được dữ liệu: ${esc(e.message)}</div>`); bindShell(); } }
     if (KEY) timer = setTimeout(route, 15000);

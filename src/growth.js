@@ -6,6 +6,7 @@ import { AGENT_DOMAINS } from "./agent.js";
 import { weeklyReview } from "./strategy.js";
 import { channelStats } from "./social.js";
 import { pageToken } from "./facebook.js";
+import { isoVN, mondayOf, kpiBefore, saveKpi } from "./mkt_store.js";
 
 export const PILLARS = {
   hot: "🔥 Tin nóng",
@@ -18,7 +19,7 @@ export const PILLARS = {
 const VN = 7 * 3600e3;
 const today = () => new Date(Date.now() + VN).toISOString().slice(0, 10).split("-").reverse().join("/");
 
-const IDEA = {
+export const IDEA = {
   type: "object",
   properties: {
     pillar: { type: "string", enum: Object.keys(PILLARS) },
@@ -88,7 +89,9 @@ async function fbGet(env, path, params) {
   return j;
 }
 
-export async function weeklyInsights(env, kvGet, kvSet) {
+// Chỉ ĐỌC số liệu 7 ngày qua, không ghi gì → gõ /baocao bao nhiêu lần cũng không làm lệch mốc so sánh hay chiến lược.
+// week = tuần đang xem (thứ Hai của tuần); so sánh với tuần đã chốt gần nhất trước đó.
+export async function collectInsights(env, kvGet, kvSet, week = mondayOf(isoVN())) {
   if (!env.FB_PAGE_ID || !env.FB_PAGE_TOKEN) throw new Error("Chưa cấu hình FB_PAGE_ID / FB_PAGE_TOKEN");
   const page = await fbGet(env, env.FB_PAGE_ID, { fields: "name,followers_count,fan_count" });
   const since = Math.floor((Date.now() - 7 * 86400e3) / 1000);
@@ -104,39 +107,56 @@ export async function weeklyInsights(env, kvGet, kvSet) {
     const hourVN = new Date(new Date(p.created_time).getTime() + VN).getUTCHours();
     return { title: String(p.message || "").split("\n")[0].slice(0, 90), url: p.permalink_url, post_id: p.id, re, co, sh, score: re + 3 * co + 5 * sh, hourVN };
   }).sort((a, b) => b.score - a.score);
-
-  const prev = JSON.parse((await kvGet(env, "growth:stats")) || "null");
-  const followers = page.followers_count ?? page.fan_count ?? 0;
-  const delta = prev ? followers - prev.followers : null;
-  await kvSet(env, "growth:stats", JSON.stringify({ followers, at: Date.now() }));
-  const recent = JSON.parse((await kvGet(env, "growth:recent")) || "[]");
-  await kvSet(env, "growth:recent", JSON.stringify([...recent, ...rows.map((r) => r.title)].slice(-60)));
-
-  // Các kênh khác (Instagram, Threads) – so với tuần trước
+  // Các kênh khác (Instagram, Threads)
   let channels = {};
   try { channels = await channelStats(env, kvGet, kvSet); } catch (_) {}
-  const prevCh = JSON.parse((await kvGet(env, "growth:channels")) || "{}");
-  await kvSet(env, "growth:channels", JSON.stringify(channels));
+  const base = await kpiBefore(env, week);
+  // Lần đầu dùng bảng KPI: lấy tạm mốc cũ trong kv
+  const old = base ? null : JSON.parse((await kvGet(env, "growth:stats")) || "null");
+  const oldCh = base ? {} : JSON.parse((await kvGet(env, "growth:channels")) || "{}");
+  const followers = page.followers_count ?? page.fan_count ?? 0;
+  const prev = { followers: base?.followers ?? old?.followers ?? null, instagram: base?.instagram ?? oldCh.instagram?.followers ?? null, threads: base?.threads ?? oldCh.threads?.followers ?? null };
+  return { page: page.name || "THT Audit", followers, delta: prev.followers == null ? null : followers - prev.followers, rows, channels, prev, postErr };
+}
+
+// CHỐT tuần: lưu KPI + mốc so sánh cho tuần sau (chỉ gọi 1 lần/tuần, gọi lại vẫn ra cùng kết quả)
+export async function commitInsights(env, kvGet, kvSet, ins, week = mondayOf(isoVN())) {
+  const patch = { followers: ins.followers };
+  for (const k of ["instagram", "threads"]) if (ins.channels[k]?.followers != null) patch[k] = ins.channels[k].followers;
+  if (!ins.postErr) patch.posts_score = ins.rows.length ? Math.round(ins.rows.reduce((a, r) => a + r.score, 0) / ins.rows.length) : 0;
+  await saveKpi(env, week, patch);
+  await kvSet(env, "growth:stats", JSON.stringify({ followers: ins.followers, at: Date.now() }));
+  await kvSet(env, "growth:channels", JSON.stringify(ins.channels));
+  const recent = JSON.parse((await kvGet(env, "growth:recent")) || "[]");
+  await kvSet(env, "growth:recent", JSON.stringify([...new Set([...recent, ...ins.rows.map((r) => r.title)])].slice(-60)));
+}
+
+export function insightsText(ins, review = "") {
+  const { rows, followers, delta, channels, prev, postErr } = ins;
   const chLines = Object.entries({ instagram: "📸 Instagram", threads: "🧵 Threads" }).map(([k, label]) => {
     const c = channels[k] || {};
     if (c.error || c.followers == null) return `${label}: ${c.error ? "chưa đọc được (" + c.error + ")" : "chưa có số liệu"}`;
-    const d = prevCh[k]?.followers != null ? c.followers - prevCh[k].followers : null;
+    const d = prev[k] != null ? c.followers - prev[k] : null;
     return `${label}: ${Number(c.followers).toLocaleString("vi-VN")} người theo dõi${d === null ? "" : ` (${d >= 0 ? "+" : ""}${d})`}${c.views_7d != null ? ` · ${c.views_7d} lượt xem/7 ngày` : ""}`;
   });
-
-  // Tự đánh giá + tự điều chỉnh chiến lược tuần tới (Sonnet)
-  let review = "";
-  try { review = await weeklyReview(env, kvGet, kvSet, { rows, followers, delta, channels }); }
-  catch (e) { review = `\n⚠️ Chưa tự đánh giá được: ${e.message}`; }
-
   const sum = rows.reduce((a, r) => ({ re: a.re + r.re, co: a.co + r.co, sh: a.sh + r.sh }), { re: 0, co: 0, sh: 0 });
   const top = rows.slice(0, 3).map((r, i) => `${i + 1}. ${r.title}\n   👍 ${r.re} · 💬 ${r.co} · ↗️ ${r.sh} · đăng ${r.hourVN}h`).join("\n");
   return [
-    `📊 Báo cáo tuần – ${page.name || "THT Audit"} (${today()})`,
-    `📘 Facebook: ${followers.toLocaleString("vi-VN")}${delta === null ? "" : ` (${delta >= 0 ? "+" : ""}${delta} so với tuần trước)`}`,
+    `📊 Báo cáo 7 ngày qua – ${ins.page} (${today()})`,
+    `📘 Facebook: ${followers.toLocaleString("vi-VN")}${delta === null ? "" : ` (${delta >= 0 ? "+" : ""}${delta} so với tuần đã chốt gần nhất)`}`,
     `📝 ${rows.length} bài · 👍 ${sum.re} · 💬 ${sum.co} · ↗️ ${sum.sh}`,
     chLines.join("\n"),
     postErr ? "\n⚠️ Chưa đọc được số liệu từng bài: token thiếu quyền pages_read_user_content." : rows.length ? `\n🏆 Bài tốt nhất:\n${top}` : "\nTuần này chưa có bài đăng.",
     review,
-  ].join("\n");
+  ].filter(Boolean).join("\n");
+}
+
+// Cách chạy cũ (khi MARKETING_ENABLED = "0"): Chủ nhật chốt tuần, tự đánh giá và áp dụng chiến lược ngay
+export async function weeklyInsights(env, kvGet, kvSet) {
+  const ins = await collectInsights(env, kvGet, kvSet);
+  await commitInsights(env, kvGet, kvSet, ins);
+  let review = "";
+  try { review = (await weeklyReview(env, kvGet, kvSet, ins))?.text || ""; }
+  catch (e) { review = `\n⚠️ Chưa tự đánh giá được: ${e.message}`; }
+  return insightsText(ins, review);
 }

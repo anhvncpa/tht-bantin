@@ -14,6 +14,11 @@ export const KNOWN_AGENTS = {
       { id: "trend", label: "Nghiên cứu xu hướng" }, { id: "council", label: "Hội đồng đánh giá" }, { id: "audit", label: "Kiểm tra sau đăng" },
     ],
   },
+  truongphong: {
+    name: "Trưởng phòng Marketing", icon: "👔", color: "#1F3A5F",
+    description: "Chốt số liệu tuần, lập kế hoạch chờ anh duyệt, giao bài theo ngày, báo cáo sáng thứ Hai",
+    steps: [{ id: "report", label: "Báo cáo tuần" }, { id: "plan", label: "Lập kế hoạch" }, { id: "assign", label: "Giao việc" }],
+  },
   doctor: {
     name: "Agent sửa lỗi", icon: "🩺", color: "#2B8A3E",
     description: "Khi bot gặp lỗi: đọc code trên GitHub, tìm nguyên nhân, tự sửa và cập nhật, chạy lại bước lỗi, báo Telegram",
@@ -32,6 +37,7 @@ export function costOf(model, usage = {}) {
   return ((inTok + cached) * pi + (usage.output_tokens || 0) * po) / 1e6 + searches * 0.01;
 }
 
+import { roomData } from "./mkt_store.js";
 let ready = false;
 async function ensure(env) {
   if (ready) return;
@@ -158,6 +164,7 @@ export async function hubRoutes(request, env, url) {
     return J({ agents: agents.results, stats: stats.results, latest: runs.results, recent: recent.results,
       totals: { cost_month: costMonth?.c || 0, waiting: waiting?.n || 0, running: running?.n || 0, errors_24h: (stats.results || []).reduce((a, x) => a + (x.err || 0), 0) } });
   }
+  if (path === "/room/marketing") return J(await roomData(env));
   let m;
   if ((m = path.match(/^\/agent\/([\w-]+)$/))) {
     const id = m[1], week = new Date(Date.now() - 7 * 86400e3).toISOString();
