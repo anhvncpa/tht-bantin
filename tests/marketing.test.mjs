@@ -212,7 +212,7 @@ test("MARKETING_ENABLED=0: chạy như cũ, không có tin của Trưởng phòn
 test("trang Phòng Marketing: xếp đúng vai, có kế hoạch", async () => {
   const { env } = await approved();
   const r = await roomData(env), by = Object.fromEntries(r.roles.map((x) => [x.id, x]));
-  assert.ok(by.head.events > 0 && by.head.last); assert.ok(by.analytics.last); assert.ok(!by.seo.off && by.leads.off); assert.equal(r.plan.length, 6); assert.equal(r.week, "04/01–10/01/2027");
+  assert.ok(by.head.events > 0 && by.head.last); assert.ok(by.analytics.last); assert.ok(!by.seo.off && by.leads.off && !by.projects.off); assert.equal(r.plan.length, 6); assert.equal(r.week, "04/01–10/01/2027");
 });
 
 test("phương án B: chỉ bài sạch được tự đăng; bài anh gửi và poster /tuvan luôn chờ", async () => {

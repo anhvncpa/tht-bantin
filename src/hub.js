@@ -19,6 +19,11 @@ export const KNOWN_AGENTS = {
     description: "Chốt số liệu tuần, lập kế hoạch chờ anh duyệt, giao bài theo ngày, báo cáo sáng thứ Hai",
     steps: [{ id: "report", label: "Báo cáo tuần" }, { id: "plan", label: "Lập kế hoạch" }, { id: "assign", label: "Giao việc" }],
   },
+  sanduan: {
+    name: "Săn dự án", icon: "🏗", color: "#F7A933",
+    description: "Tìm chủ đầu tư sắp cần kiểm toán quyết toán trên muasamcong, soạn thư chào chờ duyệt",
+    steps: [{ id: "scan", label: "Quét kế hoạch" }, { id: "pick", label: "Chọn chủ đầu tư" }, { id: "letter", label: "Thư chào" }],
+  },
   website: {
     name: "Website & SEO", icon: "🌐", color: "#009A57",
     description: "Viết bài chuẩn SEO cho thtaudit.com.vn từ bản tin đã đăng, theo dõi và soát website",
@@ -42,7 +47,7 @@ export function costOf(model, usage = {}) {
   return ((inTok + cached) * pi + (usage.output_tokens || 0) * po) / 1e6 + searches * 0.01;
 }
 
-import { roomData, seoList, seoGet, seoSave } from "./mkt_store.js";
+import { roomData, seoList, seoGet, seoSave, leadList } from "./mkt_store.js";
 let ready = false;
 async function ensure(env) {
   if (ready) return;
@@ -170,6 +175,7 @@ export async function hubRoutes(request, env, url) {
       totals: { cost_month: costMonth?.c || 0, waiting: waiting?.n || 0, running: running?.n || 0, errors_24h: (stats.results || []).reduce((a, x) => a + (x.err || 0), 0) } });
   }
   if (path === "/room/marketing") return J(await roomData(env));
+  if (path === "/leads") return J({ items: await leadList(env) });
   if (path === "/seo") return J({ items: await seoList(env) });
   let m;
   if ((m = path.match(/^\/seo\/([\w-]+)$/))) {

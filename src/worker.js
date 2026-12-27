@@ -73,6 +73,7 @@ export default {
     else if (env.AGENT_ENABLED === "0") return;
     else if (event.cron === "0 23 * * *") {
       if (env.SEO_ENABLED !== "0") ctx.waitUntil(env.JOBS.send({ type: "seo_sync" }));   // bài website nào đã lên thì ghi nhận
+      if (env.HUNT_ENABLED !== "0") ctx.waitUntil(env.JOBS.send({ type: "hunt" }, { delaySeconds: 1200 }));   // sau khi chọn bài xong: quét kế hoạch đấu thầu
       ctx.waitUntil(env.JOBS.send({ type: "daily" }));     // 06:00 VN: dò tin + video, chọn 1 bài tốt nhất
       if (new Date(Date.now() + 7 * 3600e3).getUTCDay() === 6) ctx.waitUntil(env.JOBS.send({ type: "wk_start", auto: true }, { delaySeconds: 600 })); // Thứ Bảy: Thư tổng hợp tuần
     }

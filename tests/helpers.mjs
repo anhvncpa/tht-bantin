@@ -37,11 +37,11 @@ export const idea = (n, day) => ({ pillar: ["hot", "qa", "err", "tool"][n % 4], 
 
 // net.tg: mọi lệnh Telegram đã "gửi"; net.ai: các lượt gọi AI; net.ideas/net.pick: AI trả gì
 export function mockNet() {
-  const net = { tg: [], ai: [], ideas: [idea(1, "Thứ Ba"), idea(2, "Thứ Tư"), idea(3, "Thứ Năm"), idea(4, "Thứ Sáu"), idea(5, "Dự phòng"), idea(6, "Dự phòng")], pick: null, article: null, articles: [], site: "", pages: {}, siteDown: false, followers: 1000, fbDown: false, aiDown: false, unknown: [] };
+  const net = { tg: [], ai: [], ideas: [idea(1, "Thứ Ba"), idea(2, "Thứ Tư"), idea(3, "Thứ Năm"), idea(4, "Thứ Sáu"), idea(5, "Dự phòng"), idea(6, "Dự phòng")], pick: null, article: null, articles: [], site: "", pages: {}, siteDown: false, egp: null, docs: [], followers: 1000, fbDown: false, aiDown: false, unknown: [] };
   const J = (d, status = 200) => new Response(JSON.stringify(d), { status, headers: { "content-type": "application/json" } });
   globalThis.fetch = async (url, opt = {}) => {
     url = String(url);
-    if (url.includes("api.telegram.org")) { const b = JSON.parse(opt.body); net.tg.push({ method: url.split("/").pop(), ...b }); return J({ ok: true, result: { message_id: net.tg.length } }); }
+    if (url.includes("api.telegram.org")) { if (opt.body instanceof FormData) { net.docs.push(opt.body); return J({ ok: true, result: {} }); } const b = JSON.parse(opt.body); net.tg.push({ method: url.split("/").pop(), ...b }); return J({ ok: true, result: { message_id: net.tg.length } }); }
     if (url.includes("api.anthropic.com")) {
       const b = JSON.parse(opt.body); net.ai.push(b);
       if (net.aiDown) return J({ error: { type: "invalid_request_error", message: "hỏng" } }, 400);
@@ -58,6 +58,7 @@ export function mockNet() {
       if (url.includes("/posts?")) return J({ data: [{ id: "1_9", message: "Bài tốt", created_time: new Date().toISOString(), permalink_url: "u", reactions: { summary: { total_count: 4 } }, comments: { summary: { total_count: 1 } }, shares: { count: 1 } }] });
       return J({ name: "THT Audit", followers_count: net.followers, id: "1", access_token: "x" });
     }
+    if (url.startsWith("https://muasamcong.mof.gov.vn/") && net.egp) return net.egp(url, JSON.parse(opt.body), J);
     if (/^https:\/\/(thtaudit|audit)\.com\.vn/.test(url)) {
       if (net.siteDown) return new Response("", { status: 503 });
       if (url === "https://thtaudit.com.vn/sitemap.xml") return new Response(net.site);

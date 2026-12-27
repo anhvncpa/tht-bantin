@@ -128,30 +128,30 @@ const b64bytes = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 // article: {title, summary, sections:[{heading, paragraphs:[]}], closing} – mỗi chuỗi là {vi,en,zh_hans,zh_hant}
 // meta: {place, date:{d,m,y}, docRef}
 export function buildDocx(article, langs, meta) {
-  const bi = langs.length > 1;
+  const bi = langs.length > 1, V = { ...L.vi, ...(meta.vi || {}) };   // meta.vi: đổi lời văn cố định (thư ngỏ dùng chung giấy tiêu đề)
   const [A, B] = langs; // A = "vi" (cột trái), B = ngoại ngữ (cột phải)
   const W = 9637, half = Math.floor(W / 2);
   const { d, m, y } = meta.date;
   const body = [];
 
   // Số / nơi, ngày
-  body.push(para([run(`Số: ……/${y}/THT-TV`, { sz: 20 }), run("", { tab: true }), run(`${meta.place || "TP. Hồ Chí Minh"}, ngày ${d} tháng ${m} năm ${y}`, { i: true, sz: 20 })],
+  body.push(para([run(meta.vi?.number || `Số: ……/${y}/THT-TV`, { sz: 20 }), run("", { tab: true }), run(`${meta.place || "TP. Hồ Chí Minh"}, ngày ${d} tháng ${m} năm ${y}`, { i: true, sz: 20 })],
     { tabs: '<w:tab w:val="right" w:pos="9637"/>', after: 280, align: "left" }));
 
   // Tiêu đề + V/v
-  body.push(para(run(bi ? `${L[A].title} | ${L[B].title}` : L.vi.title, { b: true, color: INK, sz: 30, lang: B || "vi" }), { after: 60, align: "center" }));
+  body.push(para(run(bi ? `${L[A].title} | ${L[B].title}` : V.title, { b: true, color: INK, sz: 30, lang: B || "vi" }), { after: 60, align: "center" }));
   for (const l of langs) body.push(para(run(`${L[l].re}: ${article.title[l]}`, { b: true, sz: 22, lang: l }), { left: 600, right: 600, after: l === langs[langs.length - 1] ? 280 : 40, align: "center" }));
 
   if (!bi) {
-    body.push(para(run(L.vi.to, { b: true }), { after: 180, align: "left" }));
-    body.push(textPara(L.vi.greet, "vi"));
+    body.push(para(run(V.to, { b: true }), { after: 180, align: "left" }));
+    body.push(textPara(V.greet, "vi"));
     body.push(textPara(article.summary.vi, "vi"));
     for (const s of article.sections) {
       body.push(heading(s.heading.vi, "vi"));
       for (const p of s.paragraphs) body.push(textPara(p.vi, "vi"));
     }
-    body.push(textPara(article.closing.vi, "vi", { p: { before: 140 } }));
-    body.push(textPara(L.vi.wish, "vi"));
+    body.push(textPara(article.closing.vi, "vi", { p: { before: 140, keep: !!meta.vi } }));
+    body.push(textPara(V.wish, "vi", { p: { keep: !!meta.vi } }));
   } else {
     const row = (f, o = {}) => `<w:tr>${o.keep ? "<w:trPr><w:cantSplit/></w:trPr>" : ""}${cell(f(A), half, o.shade)}${cell(f(B), W - half, o.shade)}</w:tr>`;
     const rows = [];
@@ -171,11 +171,11 @@ export function buildDocx(article, langs, meta) {
   // Trân trọng + chữ ký (pháp nhân Việt Nam, giữ tiếng Việt)
   body.push(para(run(bi ? `${L[A].regards}  /  ${L[B].regards}` : L.vi.regards, { b: true, lang: B || "vi" }), { keep: true, before: bi ? 200 : 100, after: 200, align: "left" }));
   body.push(para(run("TM. CÔNG TY TNHH KIỂM TOÁN VÀ TƯ VẤN THT", { b: true, sz: 20 }), { keep: true, left: 4300, after: 0, align: "center" }));
-  body.push(para(run("GIÁM ĐỐC", { b: true, sz: 20 }), { keep: true, left: 4300, after: 1300, align: "center" }));
+  body.push(para(run("GIÁM ĐỐC", { b: true, sz: 20 }), { keep: true, left: 4300, after: meta.vi ? 900 : 1300, align: "center" }));
   body.push(para(run("…………………………", { sz: 20 }), { keep: true, left: 4300, after: 0, align: "center" }));
-  body.push(para(run(bi ? `${L[A].disclaimer}\n${L[B].disclaimer}` : L.vi.disclaimer, { i: true, color: GREY, sz: 16, lang: B || "vi" }), { before: 400, after: 0, align: "left" }));
+  if (bi || V.disclaimer) body.push(para(run(bi ? `${L[A].disclaimer}\n${L[B].disclaimer}` : V.disclaimer, { i: true, color: GREY, sz: 16, lang: B || "vi" }), { before: 400, after: 0, align: "left" }));
 
-  const document = `${LH_DOC_HEAD}${body.join("")}${LH_SECT}</w:body></w:document>`;
+  const document = `${LH_DOC_HEAD}${meta.vi ? body.join("").replaceAll(`w:line="288"`, `w:line="252"`) : body.join("")}${LH_SECT}</w:body></w:document>`;
   const files = [];
   for (const [name, v] of Object.entries(LH_PARTS)) files.push({ name, data: v.t !== undefined ? v.t : b64bytes(v.b) });
   files.splice(1, 0, { name: "word/document.xml", data: document });
