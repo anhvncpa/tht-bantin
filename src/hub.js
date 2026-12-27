@@ -19,6 +19,11 @@ export const KNOWN_AGENTS = {
     description: "Chốt số liệu tuần, lập kế hoạch chờ anh duyệt, giao bài theo ngày, báo cáo sáng thứ Hai",
     steps: [{ id: "report", label: "Báo cáo tuần" }, { id: "plan", label: "Lập kế hoạch" }, { id: "assign", label: "Giao việc" }],
   },
+  website: {
+    name: "Website & SEO", icon: "🌐", color: "#009A57",
+    description: "Viết bài chuẩn SEO cho thtaudit.com.vn từ bản tin đã đăng, theo dõi và soát website",
+    steps: [{ id: "write", label: "Viết bài" }, { id: "track", label: "Theo dõi đăng" }, { id: "audit", label: "Soát website" }],
+  },
   doctor: {
     name: "Agent sửa lỗi", icon: "🩺", color: "#2B8A3E",
     description: "Khi bot gặp lỗi: đọc code trên GitHub, tìm nguyên nhân, tự sửa và cập nhật, chạy lại bước lỗi, báo Telegram",
@@ -37,7 +42,7 @@ export function costOf(model, usage = {}) {
   return ((inTok + cached) * pi + (usage.output_tokens || 0) * po) / 1e6 + searches * 0.01;
 }
 
-import { roomData } from "./mkt_store.js";
+import { roomData, seoList, seoGet, seoSave } from "./mkt_store.js";
 let ready = false;
 async function ensure(env) {
   if (ready) return;
@@ -165,7 +170,19 @@ export async function hubRoutes(request, env, url) {
       totals: { cost_month: costMonth?.c || 0, waiting: waiting?.n || 0, running: running?.n || 0, errors_24h: (stats.results || []).reduce((a, x) => a + (x.err || 0), 0) } });
   }
   if (path === "/room/marketing") return J(await roomData(env));
+  if (path === "/seo") return J({ items: await seoList(env) });
   let m;
+  if ((m = path.match(/^\/seo\/([\w-]+)$/))) {
+    const x = await seoGet(env, m[1]);
+    if (!x) return J({ error: "Không có bài này" }, 404);
+    if (request.method === "POST") {
+      const { status } = await request.json().catch(() => ({}));
+      if (!["ready", "published", "skipped"].includes(status) || !x.data.html) return J({ error: "Trạng thái không hợp lệ" }, 400);
+      await seoSave(env, m[1], { status });
+      return J({ ok: true });
+    }
+    return J(x);
+  }
   if ((m = path.match(/^\/agent\/([\w-]+)$/))) {
     const id = m[1], week = new Date(Date.now() - 7 * 86400e3).toISOString();
     const [agent, steps, runs] = await Promise.all([

@@ -11,7 +11,8 @@ import { withSeries, firstComment, trackPost, pollComments, replyButton, takeQue
 import { scout, itemSource, nextSlots, vnLabel } from "./agent.js";
 import { planWeek, ideaSource, weeklyInsights, collectInsights, insightsText, PILLARS } from "./growth.js";
 import { closeWeek, makePlan, mondayTick, planCommand, onPlanButton, startRevision, todaysCandidates, assignItem, postponeItem, roomText } from "./marketing.js";
-import { marketingOn, isoVN, getPlan } from "./mkt_store.js";
+import { marketingOn, seoOn, isoVN, getPlan } from "./mkt_store.js";
+import { writeForJob, syncPublished, onSeoButton, webText } from "./seo.js";
 import { healPlan, healMessage, videoRunStatus } from "./healer.js";
 import { scoutVideos, videoSource, findVideoUrl } from "./videoscout.js";
 import { withStrategy, tagJob, markPublished, getStrategy } from "./strategy.js";
@@ -227,6 +228,7 @@ export async function handleUpdate(update, env) {
     return env.JOBS.send({ type: "vscout", chat, manual: true });
   }
   if (cmd === "/xuhuong") { await send(env, chat, "📈 Đang nghiên cứu xu hướng tuần (1–3 phút)…"); return env.JOBS.send({ type: "trends", chat }); }
+  if (cmd === "/web") { const r = await webText(env); return send(env, chat, r.text, r.extra); }
   if (cmd === "/phong") { const r = await roomText(env, mkDeps(env, chat)); return send(env, chat, r.text, r.extra); }
   if (cmd === "/kehoach" && marketingOn(env)) return planCommand(env, mkDeps(env, chat));
   if (cmd === "/kehoach") { await send(env, chat, "🗓 Đang lập kế hoạch nội dung tuần (2–4 phút)…"); return env.JOBS.send({ type: "plan", chat }); }
@@ -349,6 +351,7 @@ async function onButton(q, env) {
   }
   await tg(env, "answerCallbackQuery", { callback_query_id: q.id });
   const [act, id, arg] = q.data.split(":");
+  if (act === "seo") return onSeoButton(env, mkDeps(env, chat), id, arg, () => tg(env, "editMessageReplyMarkup", { chat_id: chat, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } }));
   if (act === "mk") {
     const msg = { chat_id: chat, message_id: q.message.message_id };
     const pos = await onPlanButton(env, mkDeps(env, chat), id, arg, {
@@ -452,6 +455,8 @@ export async function processTask(task, env) {
   if (task.type === "doctor" || task.type?.startsWith("doc_")) return runDoctor(env, task, { kvGet, kvSet, chat: task.chat || agentChat(env), hubEvent });
   if (task.type === "scout") return runScout(env, task.chat, task.manual);
   if (task.type === "due") return runDue(env);
+  if (task.type === "seo") return writeForJob(env, mkDeps(env, task.chat || agentChat(env)), { ...task, content: (await getJob(env, task.jobId))?.content });
+  if (task.type === "seo_sync") { try { await syncPublished(env); } catch (e) { console.log("seo sync", e.message); } return; }
   if (task.type === "mkt_plan") return makePlan(env, mkDeps(env, task.chat || agentChat(env)), task);
   if (task.type === "plan") return runPlan(env, task.chat);
   if (task.type === "album") return collectAlbum(env, task.chat, task.mg);
@@ -647,6 +652,7 @@ async function publish(env, job, targets) {
           const u = await postToPage(env, imgs, cap);
           await markPublished(env, kvGet, kvSet, job.id, u, job.style);
           out.push(`📘 Facebook: ${u}`);
+          if (seoOn(env) && !(await kvGet(env, `weekly:${job.id}`))) await env.JOBS.send({ type: "seo", jobId: job.id, chat: job.chat_id }).catch((e) => console.log("seo", e.message));   // bản tin → bài website
           await afterFbPost(env, u, cap, [job.content.title_line1, job.content.title_line2].filter(Boolean).join(" ") || job.id);
         }
       } catch (e) { out.push(`📘 Facebook lỗi: ${e.message}`); }
@@ -903,6 +909,7 @@ export async function setupWebhook(url, env) {
     { command: "danglai", description: "Đăng lại bài gần nhất lên kênh bị lỗi" },
     { command: "xuhuong", description: "Nghiên cứu xu hướng tuần" },
     { command: "phong", description: "Phòng Marketing: tiến độ từng bài trong tuần" },
+    { command: "web", description: "Bài website đang chờ đăng" },
     { command: "kehoach", description: "Xem, duyệt hoặc lập kế hoạch tuần" },
     { command: "baocao", description: "Báo cáo các kênh" },
     { command: "id", description: "Xem ID Telegram / ID nhóm" },
@@ -1737,7 +1744,7 @@ const HELP_TEXT = (env, group) => [
   "• Thứ Bảy 6:00: bản nháp Bản tin Kế toán – Thuế tuần gửi anh duyệt (không tự duyệt).",
   "• 🩺 Agent sửa lỗi: bot gặp lỗi thì tự đọc code, sửa, cập nhật và chạy lại bước lỗi; báo kết quả kèm nút ↩️ Hoàn tác.",
   "• Thư tư vấn, Cẩm nang, Bản tin chuyên sâu, Thư tuần đều qua Gemini kiểm tra số liệu + ý kiến độc lập, Claude tra lại điểm lệch.",
-  "• /quet tìm văn bản mới ngay · /video tìm video chính sách · /xuhuong xu hướng tuần · /kehoach kế hoạch tuần · /phong tiến độ từng bài.",
+  "• /quet tìm văn bản mới ngay · /video tìm video chính sách · /xuhuong xu hướng tuần · /kehoach kế hoạch tuần · /phong tiến độ từng bài · /web bài website chờ đăng.",
   "",
   "📊 THEO DÕI & SỬA",
   "• /lich lịch đăng · /baocao số liệu fanpage · /danglai đăng lại bài gần nhất lên kênh lỗi · /soanlai soạn lại bài lỗi · /tiktokpage link đăng TikTok · /id xem ID.",

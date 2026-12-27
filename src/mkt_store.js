@@ -6,6 +6,7 @@ export const DOW = ["Chủ nhật", "Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ
 // Quy tắc nghề kiểm toán – dùng chung cho lập kế hoạch (marketing.js) và Kiểm duyệt (council.js)
 export const PROF_RULES = "Quy tắc nghề bắt buộc: không cam kết hay bảo đảm kết quả (kể cả kết quả kiểm toán, thanh tra, hoàn thuế); không hứa giảm hoặc né thuế; không chê hay so sánh với công ty khác; không dùng nỗi sợ quá mức để câu khách; không tiết lộ thông tin khách hàng.";
 export const marketingOn = (env) => env.MARKETING_ENABLED !== "0";
+export const seoOn = (env) => env.SEO_ENABLED !== "0";
 
 // ---------- ngày giờ Việt Nam (chuỗi YYYY-MM-DD) ----------
 export const isoVN = (ms = Date.now()) => new Date(ms + VN).toISOString().slice(0, 10);
@@ -28,6 +29,7 @@ export async function ensureMkt(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS mkt_kpi (week TEXT PRIMARY KEY, data TEXT, updated_at TEXT)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS mkt_plan (id TEXT PRIMARY KEY, week TEXT, pos INTEGER, day TEXT, pillar TEXT, title TEXT, data TEXT, status TEXT, job_id TEXT, note TEXT, updated_at TEXT)"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS mkt_plan_week ON mkt_plan (week, pos)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS mkt_seo (job_id TEXT PRIMARY KEY, title TEXT, slug TEXT, data TEXT, status TEXT, url TEXT, created_at TEXT, updated_at TEXT)"),
   ]);
   ready.add(env.DB);
 }
@@ -103,6 +105,35 @@ export async function setItem(env, id, fields) {
     .bind(...cols.map((c) => fields[c]), new Date().toISOString(), id).run();
 }
 
+// ---------- bài cho website ----------
+// status: writing · ready (chờ đăng) · published · skipped · failed
+export const SEO_STUCK = 15 * 60e3;   // viết quá 15 phút = lượt trước đứt giữa chừng, cho làm lại
+const seoOut = (r) => r && { ...r, data: JSON.parse(r.data || "{}") };
+export async function seoCreate(env, jobId, title) {   // false = bài này đã có
+  await ensureMkt(env);
+  const ts = new Date().toISOString();
+  return Boolean((await env.DB.prepare("INSERT INTO mkt_seo (job_id, title, slug, data, status, url, created_at, updated_at) VALUES (?,?,'','{}','writing','',?,?) ON CONFLICT(job_id) DO UPDATE SET status = 'writing' WHERE mkt_seo.status = 'failed' OR (mkt_seo.status = 'writing' AND mkt_seo.updated_at < ?)").bind(jobId, title, ts, ts, new Date(Date.now() - SEO_STUCK).toISOString()).run()).meta?.changes);
+}
+export async function seoGet(env, id) {
+  await ensureMkt(env);
+  return seoOut(await env.DB.prepare("SELECT * FROM mkt_seo WHERE job_id = ?").bind(id).first());
+}
+export async function seoSave(env, id, f) {
+  await ensureMkt(env);
+  const cols = ["title", "slug", "status", "url", "data"].filter((c) => c in f);
+  await env.DB.prepare(`UPDATE mkt_seo SET ${cols.map((c) => `${c} = ?`).join(", ")}, updated_at = ? WHERE job_id = ?`)
+    .bind(...cols.map((c) => (c === "data" ? JSON.stringify(f.data) : f[c])), new Date().toISOString(), id).run();
+}
+export async function seoList(env, status = "") {
+  await ensureMkt(env);
+  const q = "SELECT job_id, title, slug, status, url, created_at, updated_at FROM mkt_seo";
+  return (await (status ? env.DB.prepare(`${q} WHERE status = ? ORDER BY created_at DESC LIMIT 100`).bind(status) : env.DB.prepare(`${q} ORDER BY created_at DESC LIMIT 100`)).all()).results || [];
+}
+export async function seoCount(env) {
+  await ensureMkt(env);
+  return (await env.DB.prepare("SELECT COUNT(*) n FROM mkt_seo WHERE status = 'ready'").first())?.n || 0;
+}
+
 const JOB_STATE = {
   working: ["✍️ Đang soạn", "Biên tập"], collecting: ["✍️ Đang soạn", "Biên tập"], review: ["⏳ Chờ anh duyệt", "Anh"],
   scheduled: ["⏰ Đã hẹn giờ đăng", "Phát hành"], published: ["✅ Đã đăng", "Phát hành"], cancelled: ["❌ Đã huỷ", "—"],
@@ -132,7 +163,7 @@ export const ROLES = [
   { id: "publish", icon: "📣", name: "Phát hành", job: "Chờ anh duyệt, đăng các kênh", steps: ["bantin:review", "bantin:publish"] },
   { id: "analytics", icon: "📊", name: "Phân tích số liệu", job: "Tự đánh giá tuần, nghiên cứu xu hướng", steps: ["bantin:weekly", "bantin:trend"] },
   { id: "fixer", icon: "🩺", name: "Sửa lỗi", job: "Kiểm tra sau đăng, tự sửa lỗi hệ thống", steps: ["bantin:audit", "doctor:*"] },
-  { id: "seo", icon: "🌐", name: "Website & SEO", job: "Giai đoạn 2", off: true, steps: [] },
+  { id: "seo", icon: "🌐", name: "Website & SEO", job: "Viết bài chuẩn SEO từ bản tin, soát website", steps: ["website:*"] },
   { id: "leads", icon: "💬", name: "Khách tiềm năng & CSKH", job: "Giai đoạn 3", off: true, steps: [] },
   { id: "projects", icon: "🏗", name: "Săn dự án", job: "Giai đoạn 3", off: true, steps: [] },
 ];
@@ -149,9 +180,9 @@ export async function roomData(env, now = Date.now()) {
     const l = (last.results || []).filter((r) => hit(mine, r)).sort((a, b) => b.ts.localeCompare(a.ts))[0] || null;
     const c = (count.results || []).filter((r) => hit(mine, r));
     const sum = (k) => c.reduce((a, r) => a + (r[k] || 0), 0);
-    return { ...role, last: l, events: sum("n"), errors: sum("err"), cost: sum("cost") };
+    return { ...role, off: role.off || (role.id === "seo" && !seoOn(env)), last: l, events: sum("n"), errors: sum("err"), cost: sum("cost") };
   });
   const week = mondayOf(isoVN(now));
   const plan = (await planBoard(env, week)).map(({ pos, day, title, state, owner, note, job_id }) => ({ pos, day: day ? dayLabel(day) : "Dự phòng", title, state, owner, note, job_id }));
-  return { week: `${dm(week)}–${dmy(addDays(week, 6))}`, roles, plan, kpi: await production(env, week) };
+  return { week: `${dm(week)}–${dmy(addDays(week, 6))}`, roles, plan, kpi: { ...(await production(env, week)), web_waiting: await seoCount(env) } };
 }

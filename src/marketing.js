@@ -11,9 +11,10 @@ import { AGENT_DOMAINS } from "./agent.js";
 import { IDEA, PILLARS, collectInsights, commitInsights } from "./growth.js";
 import { weeklyReview, getStrategy } from "./strategy.js";
 import { hubEvent } from "./hub.js";
+import { siteWeek } from "./seo.js";
 import {
   isoVN, hmVN, addDays, dowOf, mondayOf, targetWeek, dm, dmy, dayLabel, monthOf, DOW,
-  saveKpi, getKpi, kpiBefore, production, getPlan, getPlanItem, replaceDraft, setItem, planBoard, PROF_RULES,
+  saveKpi, getKpi, kpiBefore, production, getPlan, getPlanItem, replaceDraft, setItem, planBoard, PROF_RULES, seoOn, seoCount,
 } from "./mkt_store.js";
 
 const BACKUPS = 2;
@@ -52,6 +53,7 @@ export async function closeWeek(env, deps, now = Date.now()) {
     } catch (e) { patch.note = `Chưa tự đánh giá được: ${cut(e.message, 160)}`; }
   } catch (e) { patch.note = `Chưa lấy được số liệu Facebook: ${cut(e.message, 160)}`; }   // vẫn lập kế hoạch bình thường
   await saveKpi(env, closing, await production(env, closing));
+  if (seoOn(env)) { try { await saveKpi(env, closing, await siteWeek(env, closing)); } catch (e) { console.log("site week", e.message); } }
   await patchWeek(env, deps, wk, patch);
   await hub(env, wk, "report", "done", "Đã chốt số liệu tuần trước", patch.detail || patch.note || "");
   return wk;
@@ -208,6 +210,8 @@ export async function mondayReport(env, deps, wk) {
   const fol = [["Facebook", "followers"], ["Instagram", "instagram"], ["Threads", "threads"]].filter(([, f]) => k[f] != null)
     .map(([n, f]) => `${n} ${num(k[f])}${signed(prev[f] != null ? k[f] - prev[f] : null)}`).join(" · ");
   const asks = strategyChanges(cur, w.strategy);
+  const webWait = seoOn(env) ? await seoCount(env) : 0;
+  const webNew = (k.web_issues || []).filter((x) => !(prev.web_issues || []).includes(x));   // điểm đã báo tuần trước thì không nhắc lại
   const text = [
     `👔 PHÒNG MARKETING THT – Tuần ${weekLabel(wk)}`,
     ["📊 TUẦN TRƯỚC",
@@ -219,6 +223,7 @@ export async function mondayReport(env, deps, wk) {
       w.top ? `🏆 Tốt nhất: ${cut(w.top.title, 90)} (👍 ${w.top.re} · 💬 ${w.top.co} · ↗️ ${w.top.sh})` : "",
       w.what_to_change?.length ? `🔧 Cần đổi: ${w.what_to_change.slice(0, 2).map((x) => cut(x, 140)).join("; ")}` : "",
       w.note ? `ℹ️ ${w.note}` : ""].filter(Boolean).join("\n"),
+    seoOn(env) && (k.web_new != null || webWait) ? [`🌐 WEBSITE`, [k.web_new != null ? `${k.web_new} bài mới tuần trước` : "", `${webWait} bài đang chờ đăng (/web)`].filter(Boolean).join(" · "), ...webNew.slice(0, 3).map((x) => `• ${cut(x, 160)}`)].join("\n") : "",
     month && month.status === "draft" ? [`📅 CHỦ ĐỀ THÁNG ${month.month.split("-").reverse().join("/")} (chờ duyệt)`, cut(month.theme, 160), ...(month.weeks || []).map((x, i) => `• Tuần ${i + 1}: ${cut(x, 110)}`)].join("\n") : "",
     items.length ? `🗓 KẾ HOẠCH TUẦN NÀY${w.status === "approved" ? " (đã duyệt)" : ""}\n${planLines(items)}` : "🗓 Em chưa có kế hoạch tuần này. Anh bấm 🔁 để em lập.",
     "Thứ Hai dùng tin mới · Thứ Bảy Hỏi đáp · Chủ nhật Tổng hợp tuần",
@@ -363,6 +368,7 @@ export async function roomText(env, deps, now = Date.now()) {
   const text = [
     `👔 Phòng Marketing – tuần ${weekLabel(wk)}`,
     `Đã đăng ${p.posts}/${st.weekly_targets.fb_posts} bài · ${p.videos}/${st.weekly_targets.videos} video · chờ anh duyệt ${p.waiting} · AI ${p.cost.toFixed(2)} USD`,
+    seoOn(env) ? `🌐 Website: ${await seoCount(env)} bài chờ đăng (/web)` : "",
     month?.status === "approved" ? `📅 Chủ đề tháng: ${cut(month.theme, 160)}` : "",
     lines.length ? lines.join("\n") : "Tuần này chưa có kế hoạch. Gõ /kehoach để em lập.",
   ].filter(Boolean).join("\n\n");
