@@ -13,9 +13,10 @@ import { weeklyReview, getStrategy } from "./strategy.js";
 import { hubEvent } from "./hub.js";
 import { siteWeek } from "./seo.js";
 import { huntReport } from "./hunt.js";
+import { custReport } from "./cskh.js";
 import {
   isoVN, hmVN, addDays, dowOf, mondayOf, targetWeek, dm, dmy, dayLabel, monthOf, DOW,
-  saveKpi, getKpi, kpiBefore, production, getPlan, getPlanItem, replaceDraft, setItem, planBoard, PROF_RULES, seoOn, seoCount, huntOn, leadCount,
+  saveKpi, getKpi, kpiBefore, production, getPlan, getPlanItem, replaceDraft, setItem, planBoard, PROF_RULES, seoOn, seoCount, huntOn, leadCount, cskhOn, custCount,
 } from "./mkt_store.js";
 
 const BACKUPS = 2;
@@ -213,7 +214,7 @@ export async function mondayReport(env, deps, wk) {
   const asks = strategyChanges(cur, w.strategy);
   const webWait = seoOn(env) ? await seoCount(env) : 0;
   const webNew = (k.web_issues || []).filter((x) => !(prev.web_issues || []).includes(x));   // điểm đã báo tuần trước thì không nhắc lại
-  const hunt = huntOn(env) ? await huntReport(env) : "";
+  const hunt = huntOn(env) ? await huntReport(env) : "", cust = cskhOn(env) ? await custReport(env, addDays(wk, -7)) : "";
   const text = [
     `👔 PHÒNG MARKETING THT – Tuần ${weekLabel(wk)}`,
     ["📊 TUẦN TRƯỚC",
@@ -226,6 +227,7 @@ export async function mondayReport(env, deps, wk) {
       w.what_to_change?.length ? `🔧 Cần đổi: ${w.what_to_change.slice(0, 2).map((x) => cut(x, 140)).join("; ")}` : "",
       w.note ? `ℹ️ ${w.note}` : ""].filter(Boolean).join("\n"),
     seoOn(env) && (k.web_new != null || webWait) ? [`🌐 WEBSITE`, [k.web_new != null ? `${k.web_new} bài mới tuần trước` : "", `${webWait} bài đang chờ đăng (/web)`].filter(Boolean).join(" · "), ...webNew.slice(0, 3).map((x) => `• ${cut(x, 160)}`)].join("\n") : "",
+    cust,
     hunt,
     month && month.status === "draft" ? [`📅 CHỦ ĐỀ THÁNG ${month.month.split("-").reverse().join("/")} (chờ duyệt)`, cut(month.theme, 160), ...(month.weeks || []).map((x, i) => `• Tuần ${i + 1}: ${cut(x, 110)}`)].join("\n") : "",
     items.length ? `🗓 KẾ HOẠCH TUẦN NÀY${w.status === "approved" ? " (đã duyệt)" : ""}\n${planLines(items)}` : "🗓 Em chưa có kế hoạch tuần này. Anh bấm 🔁 để em lập.",
@@ -372,6 +374,7 @@ export async function roomText(env, deps, now = Date.now()) {
     `👔 Phòng Marketing – tuần ${weekLabel(wk)}`,
     `Đã đăng ${p.posts}/${st.weekly_targets.fb_posts} bài · ${p.videos}/${st.weekly_targets.videos} video · chờ anh duyệt ${p.waiting} · AI ${p.cost.toFixed(2)} USD`,
     seoOn(env) ? `🌐 Website: ${await seoCount(env)} bài chờ đăng (/web)` : "",
+    cskhOn(env) ? `🙋 Khách tiềm năng: ${await custCount(env)} khách chờ anh duyệt trả lời (/khach)` : "",
     huntOn(env) ? `🏗 Săn dự án: ${await leadCount(env)} chủ đầu tư đang chờ anh xem (/duan)` : "",
     month?.status === "approved" ? `📅 Chủ đề tháng: ${cut(month.theme, 160)}` : "",
     lines.length ? lines.join("\n") : "Tuần này chưa có kế hoạch. Gõ /kehoach để em lập.",

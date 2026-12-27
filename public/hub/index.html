@@ -172,6 +172,15 @@ pre{white-space:pre-wrap;word-break:break-word;background:var(--soft);padding:10
   }
 
   const LEAD_ST = { new: ["Mới", "s-running"], drafted: ["Đã soạn thư", "s-waiting"], sent: ["Đã gửi", "s-done"], skipped: ["Đã bỏ", "s-idle"], closed: ["Đã có nhà thầu / qua quý", "s-idle"] };
+  const CUST_ST = { new: ["Đang soạn", "s-running"], drafted: ["Chờ anh duyệt", "s-waiting"], sending: ["Đang gửi", "s-running"], replied: ["Đã trả lời", "s-done"], won: ["Đã chốt", "s-done"], lost: ["Đã đóng", "s-idle"], skipped: ["Đã bỏ", "s-idle"] };
+  const CUST_NEED = { ke_toan: "Kế toán", thue: "Thuế", kiem_toan: "Kiểm toán BCTC", quyet_toan: "Quyết toán dự án", thanh_lap: "Thành lập DN", fdi: "DN nước ngoài", khac: "Khác" };
+  async function customersView() {
+    const { items } = await api("/customers"), d = (s) => (s ? new Date(s).toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" }) : "");
+    const rows = items.map((x) => { const [t, c] = CUST_ST[x.status] || CUST_ST.lost; return `<tr><td style="white-space:nowrap">#${x.id}${x.hot ? " 🔥" : ""}<br><span class="small muted">${d(x.created_at)}</span></td><td><b>${esc(x.name || "Khách")}</b> <span class="small muted">${x.source === "fb" ? "Facebook" : "Nhập tay"}${x.phone ? " · ĐT " + esc(x.phone) : ""}</span><div class="small">${esc(x.question)}</div>${x.reply.length ? `<details><summary class="small muted" style="cursor:pointer">Bản trả lời</summary><div class="small" style="white-space:pre-line;margin-top:6px">${esc(x.reply.join("\n"))}</div></details>` : ""}</td><td>${esc(CUST_NEED[x.need] || "")}</td><td><span class="pill ${c}"><span class="dot"></span>${t}</span>${x.status === "replied" && x.follow_at ? `<div class="small muted">Hỏi thăm ${d(x.follow_at)}</div>` : ""}</td></tr>`; }).join("") || '<tr><td colspan="4" class="empty">Chưa có khách nào.</td></tr>';
+    $("#app").innerHTML = shell(seoCrumb("<span>🙋 Khách tiềm năng</span>") + `<div class="card section"><h2>Khách hỏi và trả lời</h2><div class="small muted" style="margin-bottom:8px">Duyệt, sửa và thêm khách: gõ /khach trong Telegram.</div><table><thead><tr><th>Khách</th><th>Câu hỏi</th><th>Nhu cầu</th><th>Trạng thái</th></tr></thead><tbody>${rows}</tbody></table></div>`, "Khách tiềm năng");
+    bindShell();
+  }
+
   async function leadsView() {
     const { items } = await api("/leads"), vnd = (n) => Math.round(n || 0).toLocaleString("vi-VN") + " đ", qt = (q) => `Quý ${["I", "II", "III", "IV"][q % 4]}/${Math.floor(q / 4)}`;
     const rank = { new: 0, drafted: 1, sent: 2 };
@@ -193,7 +202,7 @@ pre{white-space:pre-wrap;word-break:break-word;background:var(--soft);padding:10
     const rows = d.plan.map((x) => `<tr ${x.job_id ? `class="click" data-r="${esc(x.job_id)}"` : ""}><td>${esc(x.day)}</td><td>${esc(x.title)}${x.note ? `<div class="small muted">${esc(x.note)}</div>` : ""}</td><td>${esc(x.state)}</td><td class="hide-sm">${esc(x.owner)}</td></tr>`).join("") || `<tr><td colspan="4" class="empty">Tuần này chưa có kế hoạch.</td></tr>`;
     $("#app").innerHTML = shell(`<div class="crumbs"><a href="#/">Tổng quan</a><span class="muted">›</span><span>👔 Phòng Marketing · tuần ${esc(d.week)}</span></div>
       <div class="kpis" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))"><div class="card kpi"><div class="v">${k.posts}</div><div class="l">Bài đã đăng tuần này</div></div><div class="card kpi"><div class="v">${k.videos}</div><div class="l">Bài có video đã đăng</div></div>
-      <div class="card kpi"><div class="v s-waiting">${k.waiting}</div><div class="l">Chờ anh duyệt</div></div><a class="card kpi" href="#/seo" style="text-decoration:none"><div class="v">${k.web_waiting}</div><div class="l">Bài website chờ đăng →</div></a><a class="card kpi" href="#/leads" style="text-decoration:none"><div class="v">${k.leads}</div><div class="l">Chủ đầu tư đang theo →</div></a><div class="card kpi"><div class="v">${money(k.cost)}</div><div class="l">Chi phí AI tuần này (ước tính)</div></div></div>
+      <div class="card kpi"><div class="v s-waiting">${k.waiting}</div><div class="l">Chờ anh duyệt</div></div><a class="card kpi" href="#/seo" style="text-decoration:none"><div class="v">${k.web_waiting}</div><div class="l">Bài website chờ đăng →</div></a><a class="card kpi" href="#/customers" style="text-decoration:none"><div class="v s-waiting">${k.customers}</div><div class="l">Khách chờ trả lời →</div></a><a class="card kpi" href="#/leads" style="text-decoration:none"><div class="v">${k.leads}</div><div class="l">Chủ đầu tư đang theo →</div></a><div class="card kpi"><div class="v">${money(k.cost)}</div><div class="l">Chi phí AI tuần này (ước tính)</div></div></div>
       <div class="grid"><div class="card section"><h2>Vai trò</h2><div class="agents">${roles}</div></div>
       <div class="card section"><h2>Kế hoạch tuần</h2><table><thead><tr><th>Ngày</th><th>Bài</th><th>Trạng thái</th><th class="hide-sm">Đang giữ việc</th></tr></thead><tbody>${rows}</tbody></table></div></div>`, "Phòng Marketing");
     bindShell();
@@ -247,6 +256,7 @@ pre{white-space:pre-wrap;word-break:break-word;background:var(--soft);padding:10
       else if ((m = h.match(/^run\/(.+)$/))) await runView(decodeURIComponent(m[1]));
       else if (h === "room/marketing") await roomView();
       else if (h === "seo") await seoView();
+      else if (h === "customers") { await customersView(); return; }
       else if (h === "leads") { await leadsView(); return; }   // không tự làm mới: đang mở xem từng dự án
       else if ((m = h.match(/^seo\/([\w-]+)$/))) { await seoItem(m[1]); return; }   // không tự làm mới: đang chép dở
       else await home();

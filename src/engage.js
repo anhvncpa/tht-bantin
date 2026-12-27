@@ -5,11 +5,14 @@
 // 4) Bình luận khác: soạn câu trả lời bằng model rẻ (Haiku) và TỰ ĐĂNG ngay (ENGAGE_REPLY_DELAY phút chờ, mặc định 0), báo lại Telegram.
 //    Câu hỏi chuyên môn khó → mời liên hệ TP.HCM (028) 3517 8796 hoặc Đà Nẵng 0901 144 078 (điện thoại/Zalo). ENGAGE_AUTO_REPLY="0" → chỉ đăng khi anh bấm duyệt.
 //    Bình luận ngắn/biểu tượng cảm xúc → dùng mẫu cảm ơn, không gọi Claude. Giới hạn ENGAGE_MAX_DRAFTS bản nháp/ngày (mặc định 12).
+//    Bình luận có câu hỏi/nhu cầu → chuyển cho agent CSKH (cskh.js) soạn nháp chờ anh duyệt; tắt bằng CSKH_ENABLED="0".
 // 5) Câu hỏi trong bình luận (có dấu "?") được gom lại cho bài "Hỏi đáp thứ 7".
 // Cần token Facebook có quyền pages_manage_engagement + pages_read_user_content. Thiếu quyền thì bỏ qua êm, không làm hỏng việc đăng bài.
 import { claude, modelFor } from "./claude.js";
 import { pageToken } from "./facebook.js";
 import { zaloUrl } from "./contact.js";
+import { isAsk, addCustomer } from "./cskh.js";
+import { cskhOn } from "./mkt_store.js";
 
 const graph = (env) => `https://graph.facebook.com/${env.FB_GRAPH_VERSION || "v26.0"}`;
 const VN = 7 * 3600e3;
@@ -40,7 +43,7 @@ export function withSeries(caption, env, footer) {
 
 // ---------- 2) Bình luận đầu tiên ----------
 const postIdOf = (url) => String(url || "").replace(/\/+$/, "").split("/").pop();
-async function fbComment(env, targetId, message) {
+export async function fbComment(env, targetId, message) {
   const form = new URLSearchParams({ message, access_token: await pageToken(env) });
   const r = await (await fetch(`${graph(env)}/${targetId}/comments`, { method: "POST", body: form })).json();
   if (!r.id) throw new Error(r.error?.message || "không bình luận được");
@@ -111,6 +114,12 @@ export async function pollComments(env, deps) {
         continue;
       }
       if (/\?/.test(c.message) && c.message.length > 15) qs.unshift({ q: c.message.slice(0, 300), post: p.title, at: Date.now() });
+      // Khách có câu hỏi/nhu cầu → bản nháp chờ duyệt (cskh.js), không tự trả lời. Xin inbox/báo giá ngắn: vẫn trả lời theo mẫu cố định, chỉ ghi nhận để theo dõi.
+      if (cskhOn(env)) {
+        const ib = WANTS_IB(c.message);
+        if (ib || isAsk(c.message)) await addCustomer(env, { source: "fb", ref: c.id, name: c.from?.name || "", text: c.message, context: p.title, chat: deps.chat, replied: ib });
+        if (!ib && isAsk(c.message)) continue;
+      }
       if (used >= max) continue;
       let text;
       try { text = await draftReply(env, c, p.title); } catch (e) { console.log("draftReply", e.message); continue; }

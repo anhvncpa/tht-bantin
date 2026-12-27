@@ -11,9 +11,10 @@ import { withSeries, firstComment, trackPost, pollComments, replyButton, takeQue
 import { scout, itemSource, nextSlots, vnLabel } from "./agent.js";
 import { planWeek, ideaSource, weeklyInsights, collectInsights, insightsText, PILLARS } from "./growth.js";
 import { closeWeek, makePlan, mondayTick, planCommand, onPlanButton, startRevision, todaysCandidates, assignItem, postponeItem, roomText } from "./marketing.js";
-import { marketingOn, seoOn, huntOn, isoVN, getPlan } from "./mkt_store.js";
+import { marketingOn, seoOn, huntOn, cskhOn, isoVN, getPlan } from "./mkt_store.js";
 import { writeForJob, syncPublished, onSeoButton, webText } from "./seo.js";
 import { runHunt, onHuntButton, huntText } from "./hunt.js";
+import { runCskh, onCustButton, custText, addCustomer } from "./cskh.js";
 import { healPlan, healMessage, videoRunStatus } from "./healer.js";
 import { scoutVideos, videoSource, findVideoUrl } from "./videoscout.js";
 import { withStrategy, tagJob, markPublished, getStrategy } from "./strategy.js";
@@ -142,6 +143,7 @@ const hbFixKey = (chat, uid) => `hbfix:${chat}:${uid}`;   // đang chờ yêu c�
 const dmAskKey = (chat, uid) => `dmask:${chat}:${uid}`;   // đang chờ anh gửi file văn bản cho Bản tin chuyên sâu
 const dmFixKey = (chat, uid) => `dmfix:${chat}:${uid}`;   // đang chờ yêu cầu sửa Bản tin chuyên sâu ("<id>")
 const wkFixKey = (chat, uid) => `wkfix:${chat}:${uid}`;   // đang chờ yêu cầu sửa Bản tin Kế toán – Thuế tuần ("<id>")
+const csFixKey = (chat, uid) => `csfix:${chat}:${uid}`;   // đang chờ ý sửa bản nháp trả lời khách
 const mkFixKey = (chat, uid) => `mkfix:${chat}:${uid}`;   // đang chờ yêu cầu sửa kế hoạch tuần ("<thứ Hai của tuần>")
 const wkDraftKb = (id) => keyboard([[["✅ Duyệt – cấp số, lưu My THT", `wk:${id}:ok`]], [["✏️ Sửa", `wk:${id}:ed`], ["❌ Huỷ", `wk:${id}:x`]]]);
 const dmDraftKb = (id) => keyboard([[["✅ Duyệt – cấp số, lưu My THT", `dm:${id}:ok`]], [["✏️ Sửa", `dm:${id}:ed`], ["❌ Huỷ", `dm:${id}:x`]]]);
@@ -229,6 +231,13 @@ export async function handleUpdate(update, env) {
     return env.JOBS.send({ type: "vscout", chat, manual: true });
   }
   if (cmd === "/xuhuong") { await send(env, chat, "📈 Đang nghiên cứu xu hướng tuần (1–3 phút)…"); return env.JOBS.send({ type: "trends", chat }); }
+  if (cmd === "/khach") {
+    if (!cskhOn(env)) return send(env, chat, "🙋 Khách tiềm năng & CSKH đang tắt (CSKH_ENABLED = 0).");
+    const own = m.text.replace(/^\s*\/\S+\s*/, "").trim(), src = m.reply_to_message, quoted = src && !src.from?.is_bot ? src.text || src.caption || "" : "";
+    if (!own && !quoted) { const r = await custText(env, mkDeps(env, chat)); return send(env, chat, r.text, r.extra); }
+    const cid = await addCustomer(env, { source: "manual", text: [quoted, own].filter(Boolean).join("\n"), chat });
+    return send(env, chat, `🙋 Đã ghi nhận khách #${cid}, em đang soạn bản nháp trả lời.`);
+  }
   if (cmd === "/duan") {
     if (!huntOn(env)) return send(env, chat, "🏗 Săn dự án đang tắt (HUNT_ENABLED = 0).");
     const r = await huntText(env, mkDeps(env, chat)); return send(env, chat, r.text, r.extra);
@@ -290,6 +299,12 @@ export async function handleUpdate(update, env) {
     if (await kvGet(env, hbAskKey(chat, uid))) { await kvDel(env, hbAskKey(chat, uid)); return startHandbook(env, chat, m.text.trim()); }
     const rpEdit = await kvGet(env, `rpedit:${chat}:${uid}`);
     if (rpEdit) { await kvDel(env, `rpedit:${chat}:${uid}`); return replyButton(env, { ...engDeps(env), chat }, rpEdit, "ok", m.text.trim()); }
+    const csFix = await kvGet(env, csFixKey(chat, uid));
+    if (csFix) {
+      await kvDel(env, csFixKey(chat, uid));
+      await send(env, chat, `🙋 Em sửa bản nháp trả lời khách #${csFix}…`);
+      return env.JOBS.send({ type: "cskh", step: "draft", id: Number(csFix), note: m.text.trim().slice(0, 2000), chat });
+    }
     const mkFix = await kvGet(env, mkFixKey(chat, uid));
     if (mkFix) {
       await kvDel(env, mkFixKey(chat, uid));
@@ -356,6 +371,7 @@ async function onButton(q, env) {
   }
   await tg(env, "answerCallbackQuery", { callback_query_id: q.id });
   const [act, id, arg] = q.data.split(":");
+  if (act === "cs") return onCustButton(env, mkDeps(env, chat), id, arg, { clearKb: () => tg(env, "editMessageReplyMarkup", { chat_id: chat, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } }), askEdit: (cid) => kvSet(env, csFixKey(chat, uid), String(cid)) });
   if (act === "hunt") return onHuntButton(env, mkDeps(env, chat), id, arg, () => tg(env, "editMessageReplyMarkup", { chat_id: chat, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } }));
   if (act === "seo") return onSeoButton(env, mkDeps(env, chat), id, arg, () => tg(env, "editMessageReplyMarkup", { chat_id: chat, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } }));
   if (act === "mk") {
@@ -461,6 +477,7 @@ export async function processTask(task, env) {
   if (task.type === "doctor" || task.type?.startsWith("doc_")) return runDoctor(env, task, { kvGet, kvSet, chat: task.chat || agentChat(env), hubEvent });
   if (task.type === "scout") return runScout(env, task.chat, task.manual);
   if (task.type === "due") return runDue(env);
+  if (task.type === "cskh") return runCskh(env, mkDeps(env, task.chat || agentChat(env)), task);
   if (task.type === "hunt") return runHunt(env, mkDeps(env, agentChat(env)), task);
   if (task.type === "seo") return writeForJob(env, mkDeps(env, task.chat || agentChat(env)), { ...task, content: (await getJob(env, task.jobId))?.content });
   if (task.type === "seo_sync") { try { await syncPublished(env); } catch (e) { console.log("seo sync", e.message); } return; }
@@ -916,6 +933,7 @@ export async function setupWebhook(url, env) {
     { command: "danglai", description: "Đăng lại bài gần nhất lên kênh bị lỗi" },
     { command: "xuhuong", description: "Nghiên cứu xu hướng tuần" },
     { command: "phong", description: "Phòng Marketing: tiến độ từng bài trong tuần" },
+    { command: "khach", description: "Khách hỏi: soạn trả lời, theo dõi" },
     { command: "duan", description: "Chủ đầu tư sắp cần kiểm toán quyết toán" },
     { command: "web", description: "Bài website đang chờ đăng" },
     { command: "kehoach", description: "Xem, duyệt hoặc lập kế hoạch tuần" },
@@ -1753,6 +1771,7 @@ const HELP_TEXT = (env, group) => [
   "• 🩺 Agent sửa lỗi: bot gặp lỗi thì tự đọc code, sửa, cập nhật và chạy lại bước lỗi; báo kết quả kèm nút ↩️ Hoàn tác.",
   "• Thư tư vấn, Cẩm nang, Bản tin chuyên sâu, Thư tuần đều qua Gemini kiểm tra số liệu + ý kiến độc lập, Claude tra lại điểm lệch.",
   "• /quet tìm văn bản mới ngay · /video tìm video chính sách · /xuhuong xu hướng tuần · /kehoach kế hoạch tuần · /phong tiến độ từng bài · /web bài website chờ đăng · /duan chủ đầu tư sắp quyết toán.",
+  "• /khach <dán câu hỏi của khách>: em soạn bản nháp trả lời chờ duyệt · /khach danh sách khách đang theo dõi.",
   "",
   "📊 THEO DÕI & SỬA",
   "• /lich lịch đăng · /baocao số liệu fanpage · /danglai đăng lại bài gần nhất lên kênh lỗi · /soanlai soạn lại bài lỗi · /tiktokpage link đăng TikTok · /id xem ID.",

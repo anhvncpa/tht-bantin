@@ -89,7 +89,7 @@ export function strayNumbers(text, source) {
   return [...new Set(nums(text))].filter((x) => !src.has(x) && !/^\d$/.test(x));
 }
 // Các cụm phạm quy tắc nghề (bắt chắc bằng code, ngoài phần dặn AI)
-const BANNED = /cam kết (?:kết quả|giảm|hoàn|100)|đảm bảo (?:giảm|không bị|hoàn|đậu)|bảo đảm (?:giảm|không bị)|né thuế|lách (?:thuế|luật)|(?:tốt|rẻ|uy tín|hàng đầu) nhất|số 1 việt nam/i;
+export const BANNED = /cam kết (?:kết quả|giảm|hoàn|100)|đảm bảo (?:giảm|không bị|hoàn|đậu)|bảo đảm (?:giảm|không bị)|né thuế|lách (?:thuế|luật)|(?:tốt|rẻ|uy tín|hàng đầu) nhất|số 1 việt nam/i;
 
 // ---------- viết bài ----------
 const S = (description, extra = {}) => ({ type: "string", description, ...extra });

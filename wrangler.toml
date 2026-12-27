@@ -71,6 +71,8 @@ HUNT_ENABLED = "1"
 HUNT_PROVINCES = "48,51,52"                 # mã tỉnh: 48 Đà Nẵng, 51 Quảng Ngãi, 52 Gia Lai, 46 Huế, 56 Khánh Hoà, 79 TP.HCM, 01 Hà Nội
 HUNT_MIN_INVEST = "2000000000"              # bỏ qua dự án dưới 2 tỷ (khách cũ của THT thì lấy hết)
 HUNT_KEEP = "8"                             # số chủ đầu tư mới giữ sẵn trong danh sách
+# Khách tiềm năng & CSKH: khách hỏi → bản nháp trả lời chờ anh duyệt, bot không tự gửi
+CSKH_ENABLED = "1"                          # "0" = bình luận quay về cách tự trả lời cũ
 # Tự đăng khi anh không bấm: chỉ bài SẠCH (không còn điểm cần kiểm tra, đã soát ảnh không lỗi, hội đồng từ 7/10)
 AUTO_PUBLISH_ALL = "0"                      # "1" = tự đăng mọi bài sau 30 phút như trước
 AUTO_PUBLISH_SOURCES = "agent,plan,video,weekly"   # bài anh tự gửi và poster từ /tuvan luôn chờ anh duyệt
