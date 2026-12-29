@@ -63,3 +63,17 @@ test("sửa bài: AI chỉ trả trường thay đổi, phần còn lại giữ 
   const b = net.ai.at(-1); assert.equal(b.tools[0].name, "poster_patch"); assert.deepEqual(b.tools[0].input_schema.required, []);
   net.patch = {}; assert.equal((await reviseContent(env, old, "x")).title_line1, "Cũ");
 });
+
+test("kiểm tra thông tin: tìm web có lọc; lỗi thì quay về kiểu cũ; đặt biến thì dùng kiểu cũ", async () => {
+  const { verifyUncertain } = await import("../src/council.js");
+  const run = async (env, failNew) => {
+    const types = [];
+    globalThis.fetch = async (url, o) => { const b = JSON.parse(o.body), ty = b.tools[0].type; types.push(ty);
+      if (failNew && ty !== "web_search_20250305") return Response.json({ error: { message: "không hỗ trợ" } }, { status: 400 });
+      return Response.json({ content: [{ type: "tool_use", id: "t", name: "verify_result", input: { items: [{ item: "a", status: "confirmed", finding: "ok" }] } }], stop_reason: "tool_use", usage: {} }); };
+    const r = await verifyUncertain(env, ["a"]); assert.equal(r[0].status, "confirmed"); return types;
+  };
+  assert.deepEqual(await run(makeEnv(), false), ["web_search_20260209"]);
+  assert.deepEqual(await run(makeEnv(), true), ["web_search_20260209", "web_search_20250305"]);
+  assert.deepEqual(await run(makeEnv({ VERIFY_SEARCH_TOOL: "web_search_20250305" }), false), ["web_search_20250305"]);
+});

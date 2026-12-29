@@ -71,11 +71,23 @@ const VERIFY_TOOL = {
 
 export async function verifyUncertain(env, items, context = "") {
   if (!items?.length) return [];
-  const tools = [{ type: "web_search_20250305", name: "web_search", max_uses: Number(env.VERIFY_SEARCH_MAX || 4), allowed_domains: [...AGENT_DOMAINS, "thuvienphapluat.vn", "luatvietnam.vn"] }, VERIFY_TOOL];
+  // Thử nghiệm từ 29/12/2026: tìm web kiểu mới, Claude tự lọc kết quả trước khi đọc (ít token đầu vào hơn).
+  // Gỡ: đặt biến VERIFY_SEARCH_TOOL=web_search_20250305. Kiểu mới báo lỗi thì tự quay về kiểu cũ trong lượt đó.
+  const OLD = "web_search_20250305";
+  let type = env.VERIFY_SEARCH_TOOL || "web_search_20260209";
+  const mk = () => [{ type, name: "web_search", max_uses: Number(env.VERIFY_SEARCH_MAX || 4), allowed_domains: [...AGENT_DOMAINS, "thuvienphapluat.vn", "luatvietnam.vn"] }, VERIFY_TOOL];
+  let tools = mk();
+  const venv = env.HUB_RUN ? { ...env, HUB_LABEL: type === OLD ? "Kiểm tra thông tin (web)" : "Kiểm tra thông tin (web có lọc)" } : env;
   const system = "Bạn là người kiểm tra thông tin của THT Audit. Với từng mục 'chưa chắc chắn', dùng web_search trên nguồn chính thức để xác nhận hoặc sửa. Chỉ đánh 'confirmed'/'corrected' khi có nguồn rõ ràng; còn lại 'unresolved'. Gọi verify_result đúng một lần.";
   let messages = [{ role: "user", content: `${context ? "Bối cảnh bài: " + context + "\n" : ""}Các mục cần kiểm tra:\n${items.map((x, i) => `${i + 1}. ${x}`).join("\n")}` }];
   for (let t = 0; t < 3; t++) {
-    const msg = await claude(env, { model: modelFor(env, "fast"), max_tokens: 8000, system, tools, messages });
+    let msg;
+    try { msg = await claude(venv, { model: modelFor(env, "fast"), max_tokens: 8000, system, tools, messages }); }
+    catch (e) {
+      if (type === OLD || e.cut) throw e;
+      console.log("tìm web có lọc lỗi, quay về kiểu cũ:", e.message);
+      type = OLD; tools = mk(); if (venv !== env) venv.HUB_LABEL = "Kiểm tra thông tin (web)"; messages = [messages[0]]; t = -1; continue;
+    }
     const r = msg.content.find((b) => b.type === "tool_use" && b.name === "verify_result")?.input;
     if (r) return r.items || [];
     messages = [...messages, { role: "assistant", content: msg.content }];
