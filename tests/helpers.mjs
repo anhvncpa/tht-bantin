@@ -50,6 +50,8 @@ export function mockNet() {
       if (names.includes("month_plan")) return out("month_plan", { theme: "Khoá sổ năm", weeks: ["a", "b", "c", "d"], services: ["Kiểm toán"] });
       if (names.includes("weekly_strategy")) return out("weekly_strategy", STRATEGY);
       if (names.includes("seo_article")) return out("seo_article", net.articles.shift() || net.article);
+      if (names.includes("tom_tat")) return out("tom_tat", net.tomtat);
+      if (names.includes("doi_chieu")) return out("doi_chieu", { errors: net.errors || [] });
       if (names.includes("customer_reply")) return out("customer_reply", net.replies.shift() || net.reply);
       if (names.includes("pick_today")) return out("pick_today", net.pick);
       return J({ content: [{ type: "text", text: "[]" }], stop_reason: "end_turn", usage: {} });

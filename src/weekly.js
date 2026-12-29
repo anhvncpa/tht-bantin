@@ -58,7 +58,7 @@ export async function weekBulletins(env, w) {
     for (const r of rows) {
       const d = JSON.parse(r.data || "{}");
       if (d.kind === "tong_hop_tuan") continue;
-      out.push(`[${d.kind === "diem_moi" ? "Bản tin chuyên sâu" : d.kind === "chuyen_de" ? "Cẩm nang Giám đốc" : "Thư tư vấn"} ${r.number}] ${r.subject}. ${d.conclusion || r.question || ""}`.slice(0, 1500));
+      out.push(`[${d.kind === "diem_moi" ? "Bản tin chuyên sâu" : d.kind === "chuyen_de" ? "Cẩm nang Giám đốc" : d.kind === "tom_tat" ? "Tóm tắt văn bản" : "Thư tư vấn"} ${r.number}] ${r.subject}. ${d.conclusion || r.question || ""}`.slice(0, 1500));
     }
   } catch (_) {}
   return out;

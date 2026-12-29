@@ -10,11 +10,11 @@ import { screenshot } from "./render.js";
 
 const VN = 7 * 3600e3;
 const vnNow = () => new Date(Date.now() + VN);
-const today = () => vnNow().toISOString().slice(0, 10).split("-").reverse().join("/");
-const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+export const today = () => vnNow().toISOString().slice(0, 10).split("-").reverse().join("/");
+export const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 // **đậm** trong văn bản model → <b>
-const rich = (s) => esc(s).replace(/[*][*](.+?)[*][*]/g, "<b>$1</b>");
-const arr = (x) => (Array.isArray(x) ? x : []);
+export const rich = (s) => esc(s).replace(/[*][*](.+?)[*][*]/g, "<b>$1</b>");
+export const arr = (x) => (Array.isArray(x) ? x : []);
 
 // ---------------- 1. Soạn nội dung ----------------
 const S = (d) => ({ type: "string", description: d });
@@ -134,19 +134,19 @@ export const diemMoiFacts = (d) => [
 ].filter(Boolean).join("\n").slice(0, 6000);
 
 // ---------------- 2. Giao diện (THT + PA Global) ----------------
-const FONTS = `<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">`;
-const READY = `<script>(document.fonts?document.fonts.ready:Promise.resolve()).then(()=>{window.__fit&&window.__fit();document.body.setAttribute("data-ready","1")});setTimeout(()=>document.body.setAttribute("data-ready","1"),8000)</script>`;
+export const FONTS = `<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">`;
+export const READY = `<script>(document.fonts?document.fonts.ready:Promise.resolve()).then(()=>{window.__fit&&window.__fit();document.body.setAttribute("data-ready","1")});setTimeout(()=>document.body.setAttribute("data-ready","1"),8000)</script>`;
 // Logo chính thức THT · a member of PA Global (dùng chung với poster, xem public/templates.js)
-const LOGO = (dark = false, h = 40) => globalThis.THTTemplates.thtLogo(dark, h);
+export const LOGO = (dark = false, h = 40) => globalThis.THTTemplates.thtLogo(dark, h);
 // Liên hệ: luôn đủ Trụ sở TP.HCM và Chi nhánh Đà Nẵng
-const CONTACTS = [["TP.HCM", "25 Hoàng Hoa Thám, P. Gia Định", "(028) 3517 8796", "tht@thtaudit.com.vn"], ["Đà Nẵng", "312 Lê Đại Hành, P. Cẩm Lệ", "0901 144 078", "danang@thtaudit.com.vn"]];
-const QR = (url, size) => (url && globalThis.THTQR ? globalThis.THTQR.svg(url, size, "#002C54") : "");
+export const CONTACTS = [["TP.HCM", "25 Hoàng Hoa Thám, P. Gia Định", "(028) 3517 8796", "tht@thtaudit.com.vn"], ["Đà Nẵng", "312 Lê Đại Hành, P. Cẩm Lệ", "0901 144 078", "danang@thtaudit.com.vn"]];
+export const QR = (url, size) => (url && globalThis.THTQR ? globalThis.THTQR.svg(url, size, "#002C54") : "");
 
 const BASE = `:root{--navy:#002C54;--green:#43A548;--lime:#77C043;--gold:#FBB040;--red:#ED1C24;--ink:#1F2933;--char:#3A3A3C;--mut:#5B626B;--line:#D9E1EA;--soft:#F3F6FA;--goldsoft:#FFF6E6;--greensoft:#EEF7EA}
 *{box-sizing:border-box;margin:0;padding:0}body{font-family:Inter,Arial,sans-serif;color:var(--ink);background:#fff;-webkit-font-smoothing:antialiased;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 b{font-weight:700}.ref{display:inline-block;font-size:.78em;font-weight:600;color:var(--navy);background:#E6EEF6;border-radius:4px;padding:1px 6px;white-space:nowrap}`;
 
-const PDF_CSS = `${BASE}
+export const PDF_CSS = `${BASE}
 @page{size:A4;margin:12mm 14mm 30mm}
 p,li,td{font-size:10.5pt;line-height:1.48}
 .hd{display:flex;align-items:center;justify-content:space-between;padding-bottom:7px;border-bottom:2px solid var(--navy);margin-bottom:12px}

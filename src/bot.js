@@ -34,6 +34,7 @@ import { tiktokPostRoutes, tiktokPostUrl, tiktokAudited } from "./tiktokpost.js"
 import { runDoctor } from "./doctor.js";
 import { weekInfo, weeklySubject, weekBulletins, writeWeekly, reviseWeekly, cleanWeekly, weeklyFacts, weeklyHtml, weeklySummary, sendDateFor, urgentLines } from "./weekly.js";
 import { writeDiemMoi, reviseDiemMoi, diemMoiFacts, finalizeDiemMoi, renderDiemMoi, nextDiemMoiNumber, diemMoiFileName, diemMoiCaption, diemMoiSource } from "./diemmoi.js";
+import { writeTomTat, reviseTomTat, checkTomTat, finalizeTomTat, tomTatPdf, nextTomTatNumber } from "./tomtat.js";
 import { handbookOutline, outlineText, writeHandbook, reviseHandbook, handbookFacts, finalizeDoc, renderHandbook, nextHandbookNumber, handbookFileName, handbookCaption } from "./handbook_agent.js";
 
 // Kênh đăng: "all" = bài ảnh/chữ, "allv" = kèm các kênh video (dựng trên GitHub Actions)
@@ -142,6 +143,8 @@ const hbAskKey = (chat, uid) => `hbask:${chat}:${uid}`;   // đang chờ anh nh�
 const hbFixKey = (chat, uid) => `hbfix:${chat}:${uid}`;   // đang chờ yêu cầu sửa dàn ý/bản nháp Cẩm nang ("<id>:outline|doc")
 const dmAskKey = (chat, uid) => `dmask:${chat}:${uid}`;   // đang chờ anh gửi file văn bản cho Bản tin chuyên sâu
 const dmFixKey = (chat, uid) => `dmfix:${chat}:${uid}`;   // đang chờ yêu cầu sửa Bản tin chuyên sâu ("<id>")
+const ttAskKey = (chat, uid) => `ttask:${chat}:${uid}`;   // đang chờ anh gửi file văn bản để tóm tắt (giá trị = ghi chú)
+const ttFixKey = (chat, uid) => `ttfix:${chat}:${uid}`;   // đang chờ yêu cầu sửa bản tóm tắt ("<id>")
 const wkFixKey = (chat, uid) => `wkfix:${chat}:${uid}`;   // đang chờ yêu cầu sửa Bản tin Kế toán – Thuế tuần ("<id>")
 const csFixKey = (chat, uid) => `csfix:${chat}:${uid}`;   // đang chờ ý sửa bản nháp trả lời khách
 const mkFixKey = (chat, uid) => `mkfix:${chat}:${uid}`;   // đang chờ yêu cầu sửa kế hoạch tuần ("<thứ Hai của tuần>")
@@ -195,7 +198,15 @@ export async function handleUpdate(update, env) {
     await send(env, chat, `🔁 Em rà soát sâu lại “${last.doc.title}” (Claude × Gemini), dựng lại PDF + ảnh và cho Gemini soát từng ảnh (5–8 phút)…`);
     return env.JOBS.send({ type: "dm_rerender", id: last.id, deep: true });
   }
+  if (cmd === "/tomtat") {
+    const note = m.text.replace(/^\/\S+\s*/, "").trim().slice(0, 1000), rp = m.reply_to_message, f = fileOf(rp);
+    await kvDel(env, dmAskKey(chat, uid));   // lệnh gõ sau cùng quyết định file đi luồng nào
+    if (f) return collectTomTat(env, chat, uid, rp, { ...f, caption: note });
+    await kvSet(env, ttAskKey(chat, uid), JSON.stringify({ note }));
+    return send(env, chat, "📖 Tóm tắt văn bản bằng lời dễ hiểu (PDF 2–4 trang).\nAnh gửi file văn bản (PDF, Word hoặc ảnh chụp; nhiều file thì gửi liền nhau). Chú thích kèm file = ghi chú cho em, vd “tập trung phần hộ kinh doanh”.");
+  }
   if (cmd === "/diemmoi") {
+    await kvDel(env, ttAskKey(chat, uid));
     await kvSet(env, dmAskKey(chat, uid), "1");
     return send(env, chat, "📑 Bản tin chuyên sâu – Điểm mới văn bản.\nAnh gửi file Nghị định / Thông tư (PDF, Word hoặc ảnh chụp; nhiều file thì gửi liền nhau). Chú thích kèm file = ghi chú cho em, vd “tập trung phần ưu đãi thuế”.");
   }
@@ -256,6 +267,12 @@ export async function handleUpdate(update, env) {
 
   const doc = m.document, photo = m.photo?.[m.photo.length - 1];
   if (doc || photo) {
+    // Tóm tắt văn bản: sau /tomtat, hoặc gửi file kèm chú thích /tomtat
+    const ttAsk = captionCmd === "/diemmoi" ? null : await kvGet(env, ttAskKey(chat, uid));
+    if (captionCmd === "/tomtat" || ttAsk) {
+      if (!ttAsk) await kvSet(env, ttAskKey(chat, uid), "{}");   // album: chỉ ảnh đầu có chú thích, các ảnh sau theo cùng luồng
+      return collectTomTat(env, chat, uid, m, { ...fileOf(m), caption: (m.caption || "").replace(/^\/tomtat(@\w+)?/i, "").trim() });
+    }
     // Bản tin chuyên sâu: sau /diemmoi, hoặc gửi file kèm chú thích /diemmoi
     if (captionCmd === "/diemmoi" || (await kvGet(env, dmAskKey(chat, uid)))) {
       const f = doc ? { file_id: doc.file_id, name: doc.file_name || "file", mime: doc.mime_type || "" } : { file_id: photo.file_id, name: `anh${m.message_id}.jpg`, mime: "image/jpeg" };
@@ -316,6 +333,12 @@ export async function handleUpdate(update, env) {
       await kvDel(env, wkFixKey(chat, uid));
       await send(env, chat, "✏️ Đang sửa Bản tin Kế toán – Thuế tuần (1–3 phút)…");
       return env.JOBS.send({ type: "wk_revise", id: wkFix, instruction: m.text.trim() });
+    }
+    const ttFix = await kvGet(env, ttFixKey(chat, uid));
+    if (ttFix) {
+      await kvDel(env, ttFixKey(chat, uid));
+      await send(env, chat, "✏️ Đang sửa bản tóm tắt (1–3 phút)…");
+      return env.JOBS.send({ type: "tt_revise", id: ttFix, instruction: m.text.trim().slice(0, 3000) });
     }
     const dmFix = await kvGet(env, dmFixKey(chat, uid));
     if (dmFix) {
@@ -388,6 +411,7 @@ async function onButton(q, env) {
   if (act === "av") return onAdviceButton(env, chat, uid, q, id, arg);
   if (act === "hb") return onHandbookButton(env, chat, uid, q, id, arg);
   if (act === "dm") return onDiemMoiButton(env, chat, uid, q, id, arg);
+  if (act === "tt") return onTomTatButton(env, chat, uid, q, id, arg);
   if (act === "wk") return onWeeklyButton(env, chat, uid, q, id, arg);
   if (act === "doc") {
     await tg(env, "editMessageReplyMarkup", { chat_id: chat, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } });
@@ -498,6 +522,7 @@ export async function processTask(task, env) {
   if (task.type === "trends") return runTrends(env, task.chat, task.thenPlan, task.mktWeek);
   if (task.type === "advise") return runAdvise(env, task.chat, task.q);
   if (task.type?.startsWith("hb_")) return runHandbookTask(env, task);
+  if (task.type?.startsWith("tt_")) return runTomTatTask(env, task);
   if (task.type?.startsWith("dm_")) return runDiemMoiTask(env, task);
   if (task.type?.startsWith("wk_")) return runWeeklyTask(env, task);
   if (task.type === "advletter") return makeAdviceLetter(env, task.advId, task.instruction);
@@ -924,6 +949,7 @@ export async function setupWebhook(url, env) {
     { command: "tuvan", description: "Hỏi 1 vấn đề → Thư tư vấn PDF + Poster" },
     { command: "tuan", description: "Bản tin Kế toán – Thuế tổng hợp tuần + lịch nộp báo cáo sắp đến hạn" },
     { command: "diemmoi", description: "Gửi Nghị định/Thông tư → Bản tin chuyên sâu điểm mới (PDF + ảnh)" },
+    { command: "tomtat", description: "Gửi văn bản → PDF 2–4 trang tóm tắt nội dung chính, dễ hiểu" },
     { command: "chuyende", description: "Cẩm nang Giám đốc 8–10 trang (PDF + ảnh Facebook)" },
     { command: "ruiro", description: "Tập mới chuỗi video Rủi ro thuế theo ngành" },
     { command: "quet", description: "Agent tìm tin văn bản mới ngay" },
@@ -1756,6 +1782,7 @@ const HELP_TEXT = (env, group) => [
   "• Gửi file/ảnh văn bản (hoặc /moi rồi gửi) → poster bản tin 1–2 trang + bài Facebook. Chú thích kèm file = ghi chú cho em.",
   "• Dán link video chính sách + 1–2 câu → bài chia sẻ có ghi nguồn + video TikTok.",
   "• /diemmoi rồi gửi Nghị định/Thông tư → Bản tin chuyên sâu cho Kế toán trưởng & Giám đốc (PDF nhiều trang + 6–8 ảnh). /dmlai → rà soát sâu và dựng lại bản gần nhất.",
+  "• /tomtat rồi gửi file văn bản (hoặc trả lời một file bằng /tomtat) → PDF 2–4 trang tóm tắt nội dung chính bằng lời dễ hiểu, có con số cần nhớ và việc cần làm.",
   "• /chuyende <chủ đề> → Cẩm nang Giám đốc 8–10 trang (duyệt dàn ý trước).",
   "• /tuvan <câu hỏi> → Thư tư vấn PDF (+ poster nếu anh muốn).",
   "• /tuan → Bản tin Kế toán – Thuế tổng hợp tuần (tin nổi bật + lịch nộp báo cáo sắp đến hạn). Thứ Bảy 6:00 em tự soạn.",
@@ -1926,6 +1953,116 @@ async function dmDraft(env, r, revised = false) {
   ].filter(Boolean).join("\n\n");
   await hubEvent(env, { run: `dm-${r.id}`, step: "review", status: "waiting", title: `Bản nháp Bản tin chuyên sâu: ${doc.title} – chờ anh duyệt` });
   return send(env, r.chat, lines, dmDraftKb(r.id));
+}
+
+// ---------------- Tóm tắt văn bản (/tomtat): file → bản nháp → duyệt → cấp số, My THT. Không đăng kênh nào ----------------
+const ttGet = async (env, id) => JSON.parse((await kvGet(env, `tt:${id}`)) || "null");
+const ttSave = (env, r) => kvSet(env, `tt:${r.id}`, JSON.stringify(r));
+const ttDraftKb = (r) => keyboard([...(r.doc.public_doc ? [[["✅ Duyệt – cấp số, lưu My THT", `tt:${r.id}:ok`]]] : []), [["✏️ Sửa", `tt:${r.id}:ed`], ["❌ Huỷ", `tt:${r.id}:x`]]]);
+function fileOf(m) {
+  const d = m?.document, p = m?.photo?.[m.photo.length - 1];
+  return d ? { file_id: d.file_id, name: d.file_name || "file", mime: d.mime_type || "" } : p ? { file_id: p.file_id, name: `anh${m.message_id}.jpg`, mime: "image/jpeg" } : null;
+}
+
+async function collectTomTat(env, chat, uid, m, file) {
+  await kvSet(env, `ttf:${chat}:${String(m.message_id).padStart(12, "0")}`, JSON.stringify(file));
+  const first = await env.DB.prepare("INSERT INTO kv (k, v) VALUES (?, '1') ON CONFLICT(k) DO NOTHING").bind(`ttq:${chat}`).run();
+  if (!first.meta?.changes) return;
+  await env.JOBS.send({ type: "tt_start", chat, uid }, { delaySeconds: 15 });
+  return send(env, chat, "📖 Đã nhận văn bản. Gửi thêm phụ lục trong 15 giây nếu có, sau đó em đọc toàn văn và tóm tắt.");
+}
+
+async function onTomTatButton(env, chat, uid, q, id, arg) {
+  const r = await ttGet(env, id);
+  if (!r) return send(env, chat, "Bản tóm tắt này đã hết hạn, gõ /tomtat để làm mới.");
+  if (r.status === "approved") return send(env, chat, `Bản tóm tắt này đã duyệt (số ${r.number}).`);
+  if (r.status === "dropped") return send(env, chat, "Bản tóm tắt này đã huỷ, gõ /tomtat để làm mới.");
+  const clearKb = () => tg(env, "editMessageReplyMarkup", { chat_id: chat, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } });
+  if (arg === "x") { await clearKb(); r.status = "dropped"; await ttSave(env, r); return send(env, chat, "❌ Đã huỷ bản tóm tắt này."); }
+  if (arg === "go") { await clearKb(); await send(env, chat, "🔁 Đang soạn lại…"); return env.JOBS.send({ type: "tt_write", id }); }
+  if (!r.doc) return;
+  if (arg === "ed") { await kvSet(env, ttFixKey(chat, uid), id); return send(env, chat, "Anh nhắn yêu cầu sửa (vd: “thêm phần xử phạt”, “bỏ mục thuật ngữ”, “viết ngắn hơn phần 2”)."); }
+  if (arg === "ok" && r.doc.public_doc) { await clearKb(); await send(env, chat, "✅ Đang cấp số, dựng bản chính thức và lưu vào My THT…"); return env.JOBS.send({ type: "tt_ok", id }); }
+}
+
+async function runTomTatTask(env, task) {
+  if (task.type === "tt_start") {
+    const rows = (await env.DB.prepare("SELECT k, v FROM kv WHERE k LIKE ? ORDER BY k").bind(`ttf:${task.chat}:%`).all()).results || [];
+    for (const x of rows) await kvDel(env, x.k);
+    const ask = JSON.parse((await kvGet(env, ttAskKey(task.chat, task.uid))) || "{}");
+    await kvDel(env, `ttq:${task.chat}`); await kvDel(env, ttAskKey(task.chat, task.uid));
+    if (!rows.length) return;
+    const files = rows.map((x) => JSON.parse(x.v)), id = "tt" + crypto.randomUUID().slice(0, 6);
+    await ttSave(env, { id, chat: task.chat, files, note: [ask.note, ...files.map((f) => f.caption)].filter(Boolean).join("\n"), status: "writing", created_at: now() });
+    await hubEvent(env, { run: `tt-${id}`, step: "draft", status: "start", runTitle: `Tóm tắt văn bản: ${files.map((f) => f.name).join(", ").slice(0, 80)}`, title: "Đọc toàn văn và tóm tắt" });
+    await send(env, task.chat, `📖 Đang đọc toàn văn ${files.length} file, tóm tắt rồi đối chiếu lại từng ý với văn bản gốc (3–7 phút)…`);
+    task = { type: "tt_write", id }; env = { ...env, CURRENT_TASK: task };
+  }
+  const r = await ttGet(env, task.id);
+  if (!r || r.status === "dropped" || r.status === "approved") return;
+  const RUN = `tt-${r.id}`;
+  env = { ...env, HUB_RUN: RUN, HUB_STEP: "draft", HUB_LABEL: "Tóm tắt văn bản" };
+  const claim = `ttok:${r.id}`;
+  try {
+    if (task.type === "tt_write" || task.type === "tt_revise") {
+      const parts = [];
+      for (const f of r.files) {
+        const buf = await download(env, f.file_id);
+        try { parts.push((await readBuffer(f.name, f.mime, buf)).part); }
+        catch (e) { return send(env, r.chat, `ℹ️ ${f.name}: ${e.message}\nAnh gõ /tomtat rồi gửi lại file khác giúp em.`); }   // file không đọc được: việc của người gửi, không gọi Agent sửa lỗi
+      }
+      let d = task.type === "tt_write" ? await writeTomTat(env, parts, r.note) : await reviseTomTat(env, r.doc, task.instruction, parts);
+      r.checked = null;
+      try {
+        const errs = await checkTomTat(env, parts, d);
+        if (errs.length) d = await reviseTomTat(env, d, "Sửa các chỗ sai so với văn bản gốc:\n" + errs.map((e) => `- ${e.item} → ${e.fix}`).join("\n"), parts);
+        r.checked = errs.map((e) => e.item);
+      } catch (e) { console.log("tt check", e.message); }
+      r.consensus = null;
+      if (task.type === "tt_write" && d.public_doc) {   // tài liệu riêng (hợp đồng, hồ sơ khách…) không gửi Gemini
+        try {
+          const c = await consensusReview(env, { kind: "Bản tóm tắt nội dung chính của một văn bản, viết cho chủ doanh nghiệp (không so sánh quy định cũ, không thêm nội dung ngoài văn bản)", doc: d, pub: INTERNAL, revise: (e, x, ins) => reviseTomTat(e, x, ins, parts), budgetMs: 3 * 60e3, maxRounds: 2 });
+          d = c.doc; r.consensus = c.consensus;
+        } catch (_) {}
+      }
+      if ((await ttGet(env, r.id))?.status === "dropped") return;   // anh huỷ trong lúc em đang soạn
+      r.doc = d; r.status = "draft"; await ttSave(env, r);
+      return ttDraft(env, r, task.type === "tt_revise");
+    }
+    if (task.type === "tt_ok") {
+      if (!r.doc?.public_doc) return;
+      const got = await env.DB.prepare("INSERT INTO kv (k, v) VALUES (?1, ?2) ON CONFLICT(k) DO UPDATE SET v = ?2 WHERE CAST(v AS INTEGER) < ?3").bind(claim, String(Date.now()), Date.now() - 15 * 60e3).run();   // máy chủ ngắt giữa chừng thì sau 15 phút bấm lại được
+      if (!got.meta?.changes) return;   // bấm duyệt hai lần: chỉ cấp một số
+      if (!r.number) { r.number = await nextTomTatNumber(env, kvGet, kvSet); await ttSave(env, r); }
+      const doc = finalizeTomTat(env, r.doc, r.number), pdf = await tomTatPdf(env, doc);
+      const letter = { id: r.id, number: r.number, subject: doc.title, question: doc.gist.replace(/[*][*]/g, ""), created_at: r.created_at, approved_at: now(),
+        data: { kind: "tom_tat", conclusion: doc.gist.replace(/[*][*]/g, ""), key_points: doc.sections.map((s) => s.title), recommendations: (doc.todo || []).map((x) => x.replace(/[*][*]/g, "")), legal_basis: [{ doc: doc.doc_no, article: doc.doc_title || "" }] } };
+      await saveLetter(env, letter, pdf);
+      const mytht = await syncLetter(env, letter, pdf);
+      r.status = "approved"; r.approved_at = letter.approved_at; await ttSave(env, r);
+      await sendDocument(env, r.chat, pdf, letterFileName(letter), "application/pdf", `✅ Tóm tắt văn bản số ${r.number} (đã duyệt)\n${doc.title}\n📁 ${mytht}`);
+      return hubEvent(env, { run: RUN, step: "publish", status: /lỗi|chưa/.test(mytht) ? "info" : "done", title: `Duyệt Tóm tắt văn bản ${r.number}: ${doc.title}`, detail: mytht });
+    }
+  } catch (e) {
+    if (task.type === "tt_ok") await kvDel(env, claim);
+    await hubEvent(env, { run: RUN, step: "draft", status: "error", title: `Tóm tắt văn bản lỗi: ${e.message}` });
+    const retry = { tt_write: "go", tt_revise: "ed", tt_ok: "ok" }[task.type];
+    return send(env, r.chat, `📖 Tóm tắt văn bản bị lỗi ở bước ${task.type.replace("tt_", "")}: ${e.message}`, keyboard([[["🔁 Thử lại", `tt:${r.id}:${retry}`]]]));
+  }
+}
+
+async function ttDraft(env, r, revised = false) {
+  const d = r.doc, doc = finalizeTomTat(env, d, "Bản nháp");
+  await sendDocument(env, r.chat, await tomTatPdf(env, doc), `NHAP_THT_Tom-tat-van-ban_${r.id}.pdf`, "application/pdf", `📝 BẢN NHÁP Tóm tắt văn bản${revised ? " (đã sửa)" : ""}\n${doc.title}`);
+  const lines = [
+    `📖 Bản nháp tóm tắt: ${d.doc_no}\n${d.gist.replace(/[*][*]/g, "")}`,
+    r.checked ? (r.checked.length ? `🔎 Đối chiếu với văn bản gốc, em đã sửa ${r.checked.length} chỗ:\n${r.checked.slice(0, 5).map((x) => `• ${x}`).join("\n")}` : "🔎 Đã đối chiếu từng ý với văn bản gốc, không thấy chỗ sai.") : "⚠️ Lần này em chưa đối chiếu lại được với văn bản gốc, anh xem kỹ con số và điều/khoản.",
+    consensusText(r.consensus),
+    d.uncertain?.length ? `❓ Cần anh xem:\n${d.uncertain.slice(0, 6).map((x) => `• ${x}`).join("\n")}` : "",
+    d.public_doc ? "" : "🔒 Đây có vẻ là tài liệu riêng, không phải văn bản ban hành công khai: em không đưa sang Gemini, không cấp số và không lưu My THT. Anh dùng file nháp phía trên.",
+  ].filter(Boolean).join("\n\n");
+  await hubEvent(env, { run: `tt-${r.id}`, step: "review", status: "waiting", title: `Bản nháp Tóm tắt văn bản: ${doc.title} – chờ anh duyệt` });
+  return send(env, r.chat, lines.slice(0, 4000), ttDraftKb(r));
 }
 
 // ---------------- Bản tin Kế toán – Thuế tổng hợp tuần (/tuan, tự soạn Thứ Bảy 6:00): bản nháp → anh duyệt → cấp số → My THT (gửi email khách hàng) ----------------

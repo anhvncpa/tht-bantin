@@ -234,6 +234,7 @@ export const letterKind = (l) => (typeof l.data === "string" ? JSON.parse(l.data
 export const letterFileName = (l) => letterKind(l) === "chuyen_de"
   ? `THT_Cam-nang-Giam-doc_${l.number.replace(/\//g, "-")}.pdf`
   : letterKind(l) === "diem_moi" ? `THT_Ban-tin-chuyen-sau_${l.number.replace(/\//g, "-")}.pdf`
+  : letterKind(l) === "tom_tat" ? `THT_Tom-tat-van-ban_${l.number.replace(/\//g, "-")}.pdf`
   : letterKind(l) === "tong_hop_tuan" ? `THT_Ban-tin-ke-toan-thue_${l.number.replace(/\//g, "-")}.pdf` : `THT_Thu-tu-van_${l.number.replace(/\//g, "-")}.pdf`;
 
 const b64 = (bytes) => { let bin = ""; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(bin); };
@@ -265,7 +266,7 @@ async function pushToMyTHT(env, letter, pdf) {
 }
 
 // Loại văn bản gửi sang My THT (để My THT hiển thị/lọc đúng loại và số hiệu)
-export const KIND_LABEL = { thu_tu_van: "Thư tư vấn", tong_hop_tuan: "Bản tin Kế toán – Thuế", diem_moi: "Bản tin chuyên sâu", chuyen_de: "Cẩm nang Giám đốc" };
+export const KIND_LABEL = { thu_tu_van: "Thư tư vấn", tong_hop_tuan: "Bản tin Kế toán – Thuế", diem_moi: "Bản tin chuyên sâu", chuyen_de: "Cẩm nang Giám đốc", tom_tat: "Tóm tắt văn bản" };
 
 // Tiêu đề + lời gửi email mẫu (My THT dùng khi gửi theo danh sách khách hàng)
 export function emailTemplate(l) {
@@ -277,6 +278,10 @@ export function emailTemplate(l) {
   if (letterKind(l) === "diem_moi") return {
     subject: `[THT] Bản tin chuyên sâu số ${l.number}: ${l.subject}`,
     body: `Kính gửi Quý Khách hàng,\n\nCông ty TNHH Kiểm toán và Tư vấn THT trân trọng gửi Quý Khách hàng Bản tin chuyên sâu số ${l.number} (đính kèm), tổng hợp các điểm mới đáng lưu ý, mốc áp dụng và danh sách việc cần làm dành cho Kế toán trưởng và Ban Giám đốc.\n\nNếu cần rà soát tác động cho trường hợp cụ thể của doanh nghiệp mình, Quý Khách hàng vui lòng phản hồi email này hoặc liên hệ THT.\n\nTrân trọng,\nCông ty TNHH Kiểm toán và Tư vấn THT\nthtaudit.com.vn`,
+  };
+  if (letterKind(l) === "tom_tat") return {
+    subject: `[THT] Tóm tắt văn bản số ${l.number}: ${l.subject}`,
+    body: `Kính gửi Quý Khách hàng,\n\nCông ty TNHH Kiểm toán và Tư vấn THT trân trọng gửi Quý Khách hàng bản Tóm tắt văn bản số ${l.number}: ${l.subject} (đính kèm).\n\nBản tóm tắt nêu các nội dung chính bằng lời dễ hiểu, kèm con số cần nhớ, việc cần làm và điều/khoản để tra cứu lại. Nếu cần áp dụng cho trường hợp cụ thể của doanh nghiệp mình, Quý Khách hàng vui lòng phản hồi email này hoặc liên hệ THT.\n\nTrân trọng,\nCông ty TNHH Kiểm toán và Tư vấn THT\nthtaudit.com.vn`,
   };
   if (letterKind(l) === "chuyen_de") return {
     subject: `[THT] Cẩm nang Giám đốc số ${l.number}: ${l.subject}`,

@@ -10,7 +10,7 @@
 import { claude, modelFor } from "./claude.js";
 import { send, keyboard } from "./telegram.js";
 
-const SAFE_RETRY = /^(wk_write|wk_revise|dm_write|dm_revise|hb_outline|hb_write|hb_revise|hb_draft|advise|advletter|generate|render|revise)$/;   // chỉ bước soạn nháp (chạy lại không đăng trùng)
+const SAFE_RETRY = /^(wk_write|wk_revise|dm_write|dm_revise|tt_write|tt_revise|hb_outline|hb_write|hb_revise|hb_draft|advise|advletter|generate|render|revise)$/;   // chỉ bước soạn nháp (chạy lại không đăng trùng)
 const PROTECTED = /(^|\/)(wrangler\.toml|package(-lock)?\.json|\.github\/|\.dev\.vars|\.env)/;
 const b64e = (s) => { const b = new TextEncoder().encode(s); let bin = ""; for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(bin); };
 const b64d = (s) => new TextDecoder().decode(Uint8Array.from(atob(String(s).replace(/\s/g, "")), (c) => c.charCodeAt(0)));
