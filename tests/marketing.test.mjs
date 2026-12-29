@@ -228,12 +228,14 @@ test("phương án B: chỉ bài sạch được tự đăng; bài anh gửi và
   assert.equal((await arm(clean, "manual", { AUTO_PUBLISH_ALL: "1" })).armed, true);
 });
 
-test("AI bị cắt giữa chừng (week_plan rỗng): hỏi lại không tìm web; vẫn hỏng thì ghi rõ lý do", async () => {
+test("AI bị cắt giữa chừng: gọi lại với trần gấp đôi, rồi hỏi lại không tìm web; vẫn hỏng thì ghi rõ lý do", async () => {
+  const plans = (net) => net.ai.filter((b) => b.tools?.some((t) => t.name === "week_plan"));
   let env = makeEnv(), net = mockNet(); net.planCut = 1; await sunday(env);
+  assert.equal((await getPlan(env, WK)).length, 6); assert.deepEqual(plans(net).map((b) => b.max_tokens), [24000, 48000]);
+  env = makeEnv(); net = mockNet(); net.planCut = 2; await sunday(env);
   assert.equal((await getPlan(env, WK)).length, 6);
-  const last = net.ai.filter((b) => b.tools?.some((t) => t.name === "week_plan")).at(-1);
-  assert.equal(last.tools.length, 1); assert.equal(last.messages.length, 1); assert.match(JSON.stringify(last.messages), /đã tra A/);
+  const last = plans(net).at(-1); assert.equal(last.tools.length, 1); assert.equal(last.messages.length, 1);
   env = makeEnv(); net = mockNet(); net.planCut = 9; await sunday(env);
   assert.equal((await getPlan(env, WK)).length, 0);
-  assert.match(env._db.prepare("SELECT detail FROM hub_events WHERE status='error' AND step='plan'").get().detail, /max_tokens/);
+  assert.match(env._db.prepare("SELECT detail FROM hub_events WHERE status='error' AND step='plan'").get().detail, /cắt giữa chừng/);
 });

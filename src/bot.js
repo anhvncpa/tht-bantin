@@ -579,7 +579,7 @@ async function generate(env, job) {
       job.content = await councilReview(env, content);
       const meta = JSON.parse((await kvGet(env, `meta:${job.id}`)) || "{}");
       await kvSet(env, `meta:${job.id}`, JSON.stringify({ ...meta, panel_score: job.content.panel?.score }));
-      await hubEvent(env, { run: job.id, step: "council", status: "done", title: `Hội đồng chấm ${job.content.panel?.score}/10${job.content.panel?.edits ? " – đã tự sửa" : ""}`, detail: panelText(job.content.panel) + (job.content.panel?.edits ? "\n\nCHỈ DẪN SỬA:\n" + job.content.panel.edits : "") });
+      await hubEvent(env, { run: job.id, step: "council", status: "done", title: `Hội đồng chấm ${job.content.panel?.score}/10${job.content.panel?.edits ? " – đã tự sửa" : job.content.panel?.edits_failed ? " – chưa sửa được theo góp ý" : ""}`, detail: panelText(job.content.panel) + (job.content.panel?.edits ? "\n\nCHỈ DẪN SỬA:\n" + job.content.panel.edits : "") });
     } catch (e) { await hubEvent(env, { run: job.id, step: "council", status: "error", title: `Hội đồng lỗi: ${e.message}` }); }
   }
   await attachShare(env, job);
@@ -1185,6 +1185,7 @@ function autoBlockReasons(env, job) {
   const qaBad = (c.qa?.issues || []).filter((i) => ["overflow", "typo", "mismatch"].includes(i.type)).length;
   if (!c.qa) r.push("chưa soát được ảnh poster");
   if (qaBad) r.push(`poster còn ${qaBad} lỗi hiển thị/chính tả`);
+  if (c.panel?.edits_failed) r.push("góp ý của hội đồng chưa sửa được vào bài");
   if (env.COUNCIL_ENABLED !== "0" && (c.panel?.score ?? 0) < min) r.push(`điểm hội đồng ${c.panel?.score ?? "?"}/10 < ${min}`);
   if (env.DRY_RUN === "1") r.push("đang chế độ thử");
   return r;

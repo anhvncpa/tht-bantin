@@ -25,6 +25,14 @@ export async function serveMedia(url, env) {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Meta đôi khi báo "chưa sẵn sàng" / "không tồn tại" ngay sau khi tạo bài dù đã báo xử lý xong → chờ rồi bấm đăng lại (bài chưa lên nên không sợ trùng)
+const NOT_READY = /chưa sẵn sàng|not ready|does not exist/i;
+async function publishRetry(env, fn) {
+  for (let i = 0; ; i++) {
+    try { return await fn(); }
+    catch (e) { if (i >= 3 || !NOT_READY.test(e.message)) throw e; await sleep(Number(env.SOCIAL_RETRY_MS ?? 6000) * (i + 1)); }
+  }
+}
 const graph = (env) => `https://graph.facebook.com/${env.FB_GRAPH_VERSION || "v26.0"}`;
 
 // ---------- Instagram ----------
@@ -99,7 +107,7 @@ export async function postInstagram(env, job, caption, kvGet, kvSet) {
     creation = (await igPost(env, `${ig}/media`, { media_type: "CAROUSEL", children: kids.join(","), caption })).id;
   }
   await igWait(env, creation);
-  const pub = await igPost(env, `${ig}/media_publish`, { creation_id: creation });
+  const pub = await publishRetry(env, () => igPost(env, `${ig}/media_publish`, { creation_id: creation }));
   try { return (await igGet(env, pub.id, { fields: "permalink" })).permalink || `Instagram ${pub.id}`; }
   catch (_) { return `Instagram ${pub.id}`; }
 }
@@ -181,16 +189,19 @@ export async function postThreads(env, job, kvGet, kvSet) {
   else params.media_type = "TEXT";
   const c = await (await fetch(`${TH}/v1.0/me/threads`, { method: "POST", body: new URLSearchParams(params) })).json();
   if (!c.id) throw new Error(c.error?.message || JSON.stringify(c).slice(0, 200));
-  if (params.media_type === "IMAGE") {
+  {   // bài chữ cũng cần vài giây mới đăng được
     for (let i = 0; i < 15; i++) {
       const s = await (await fetch(`${TH}/v1.0/${c.id}?fields=status,error_message&access_token=${encodeURIComponent(t.access_token)}`)).json();
-      if (s.status === "FINISHED") break;
+      if (s.status === "FINISHED" || s.error) break;
       if (s.status === "ERROR") throw new Error(`Threads xử lý ảnh lỗi: ${s.error_message || ""}`);
-      await sleep(3000);
+      await sleep(Number(env.SOCIAL_POLL_MS ?? 3000));
     }
   }
-  const p = await (await fetch(`${TH}/v1.0/me/threads_publish`, { method: "POST", body: new URLSearchParams({ creation_id: c.id, access_token: t.access_token }) })).json();
-  if (!p.id) throw new Error(p.error?.message || JSON.stringify(p).slice(0, 200));
+  const p = await publishRetry(env, async () => {
+    const j = await (await fetch(`${TH}/v1.0/me/threads_publish`, { method: "POST", body: new URLSearchParams({ creation_id: c.id, access_token: t.access_token }) })).json();
+    if (!j.id) throw new Error(j.error?.message || JSON.stringify(j).slice(0, 200));
+    return j;
+  });
   try {
     const l = await (await fetch(`${TH}/v1.0/${p.id}?fields=permalink&access_token=${encodeURIComponent(t.access_token)}`)).json();
     return l.permalink || `Threads ${p.id}`;

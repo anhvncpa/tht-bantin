@@ -88,7 +88,7 @@ Tìm xong, gọi công cụ scout_report đúng một lần với tối đa 6 m�
     if (msg.stop_reason === "pause_turn") { messages = [...messages, { role: "assistant", content: msg.content }]; continue; }
     // Hết lượt mà chưa gọi báo cáo → ép tổng hợp từ những gì đã tìm
     messages = [...messages, { role: "assistant", content: msg.content }, { role: "user", content: "Tổng hợp kết quả đã tìm và gọi scout_report ngay." }];
-    const fin = await claude(env, { model: modelFor(env, "cheap"), max_tokens: 4000, system, tools: [REPORT_TOOL], tool_choice: { type: "tool", name: "scout_report" }, messages });
+    const fin = await claude(env, { model: modelFor(env, "cheap"), max_tokens: 8000, system, tools: [REPORT_TOOL], tool_choice: { type: "tool", name: "scout_report" }, messages });
     const r2 = fin.content.find((b) => b.type === "tool_use");
     return r2 ? r2.input.items || [] : [];
   }

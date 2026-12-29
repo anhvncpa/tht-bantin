@@ -54,7 +54,7 @@ Tìm xong gọi video_report đúng một lần (tối đa 4 video, sắp theo s
     messages = [...messages, { role: "assistant", content: msg.content }];
     if (msg.stop_reason === "pause_turn") continue;
     messages.push({ role: "user", content: "Tổng hợp và gọi video_report ngay." });
-    const fin = await claude(env, { model: modelFor(env, "cheap"), max_tokens: 4000, system, tools: [TOOL], tool_choice: { type: "tool", name: "video_report" }, messages });
+    const fin = await claude(env, { model: modelFor(env, "cheap"), max_tokens: 8000, system, tools: [TOOL], tool_choice: { type: "tool", name: "video_report" }, messages });
     return fin.content.find((b) => b.type === "tool_use")?.input.items || [];
   }
   return [];

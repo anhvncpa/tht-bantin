@@ -152,7 +152,9 @@ Gọi week_plan đúng một lần.`;
     const planOf = (msg) => { try { const t = toolInput(msg, "week_plan")?.ideas, l = typeof t === "string" ? JSON.parse(t) : t; return Array.isArray(l) ? arrange(l, days) : []; } catch (_) { return []; } };
     let messages = [{ role: "user", content: ask }], notes = "", stops = [];
     for (let turn = 0; turn < 4; turn++) {
-      const msg = await claude(henv, { model: modelFor(env, "fast"), max_tokens: 24000, system, tools: [search, PLAN_TOOL], messages });
+      let msg;
+      try { msg = await claude(henv, { model: modelFor(env, "fast"), max_tokens: 24000, system, tools: [search, PLAN_TOOL], messages }); }
+      catch (e) { if (!e.cut) throw e; stops.push("max_tokens"); break; }
       stops.push(msg.stop_reason); items = planOf(msg);
       if (items.length) break;
       notes += msg.content.filter((b) => b.type === "text").map((b) => b.text).join("");

@@ -32,8 +32,23 @@ export function stripStaleThinking(messages) {
   });
 }
 
+// Trả lời chạm trần max_tokens khi đang gọi công cụ = nội dung bị cắt (công cụ rỗng hoặc thiếu trường).
+// Gọi lại một lần với trần gấp đôi; vẫn bị cắt thì báo lỗi rõ ràng, không để bước sau dùng nội dung cụt.
+const CUT_CAP = (model) => (/haiku/i.test(String(model || "")) ? 16000 : 48000);
 async function callApi(env, body) {
-  body = { ...body, messages: stripStaleThinking(body.messages) };
+  let msg = await callOnce(env, body);
+  if (msg.stop_reason !== "max_tokens" || !(body.tools || []).some((t) => t.input_schema)) return msg;
+  const cap = CUT_CAP(body.model);
+  if ((body.max_tokens || 0) < cap) {
+    msg = await callOnce(env, { ...body, max_tokens: Math.min(cap, body.max_tokens * 2) });
+    if (msg.stop_reason !== "max_tokens") return msg;
+  }
+  throw Object.assign(new Error("AI viết quá dài nên bị cắt giữa chừng"), { cut: true });
+}
+// allowed_domains trùng tên miền thì Claude từ chối cả lời gọi → luôn lọc trùng
+const cleanTools = (tools) => (tools || []).map((t) => (Array.isArray(t.allowed_domains) ? { ...t, allowed_domains: [...new Set(t.allowed_domains)] } : t));
+async function callOnce(env, body) {
+  body = { ...body, messages: stripStaleThinking(body.messages), ...(body.tools ? { tools: cleanTools(body.tools) } : {}) };
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
@@ -147,7 +162,7 @@ export async function generateContent(env, { parts, note = "", verify = true, qu
   if (recentStyles.length) extra += `\nMẫu poster vừa dùng gần đây (mới nhất trước): ${recentStyles.join(", ")}.\n`;
   if (checks) extra += `\n<ghi_chu_kiem_chung>\n${checks}\n</ghi_chu_kiem_chung>\n`;
   const msg = await claude(env, {
-    model: modelFor(env, quality), max_tokens: 12000, system: SYSTEM, tools: [TOOL],
+    model: modelFor(env, quality), max_tokens: 24000, system: SYSTEM, tools: [TOOL],
     tool_choice: { type: "tool", name: "poster_content" },
     messages: [{ role: "user", content: sourceBlocks(parts, extra) }],
   });
@@ -166,7 +181,7 @@ export async function generateContent(env, { parts, note = "", verify = true, qu
 
 export async function reviseContent(env, content, instruction, quality = "fast") {
   const msg = await claude(env, {
-    model: modelFor(env, quality), max_tokens: 12000, system: SYSTEM, tools: [TOOL],
+    model: modelFor(env, quality), max_tokens: 24000, system: SYSTEM, tools: [TOOL],
     tool_choice: { type: "tool", name: "poster_content" },
     messages: [{ role: "user", content:
       "Nội dung poster hiện tại (JSON):\n" + JSON.stringify(content) +
@@ -189,7 +204,7 @@ Giữ nguyên cấu trúc trường, số trang (extra_pages) và các trường
 
 export async function editorPass(env, draft, checks = "", quality = "fast") {
   const msg = await claude(env, {
-    model: modelFor(env, quality), max_tokens: 12000,
+    model: modelFor(env, quality), max_tokens: 24000,
     system: [...SYSTEM, { type: "text", text: EDITOR_RULES }],
     tools: [TOOL], tool_choice: { type: "tool", name: "poster_content" },
     messages: [{ role: "user", content:

@@ -124,16 +124,16 @@ export async function councilReview(env, content, opts = {}) {
     tools: [SYNTH_TOOL], tool_choice: { type: "tool", name: "council_decision" },
     messages: [{ role: "user", content: JSON.stringify({ ban_nhap: JSON.parse(brief(content)), y_kien_hoi_dong: rv, kiem_tra_thong_tin: checks }) }] });
   const d = msg.content.find((b) => b.type === "tool_use")?.input || { final_score: Math.round(rv.reduce((a, r) => a + r.score, 0) / (rv.length || 1)), summary: "", edits: "" };
-  let next = content;
+  let next = content, applied = false;
   if ((d.edits || "").trim() || corrected.length) {
     const instr = [d.edits, ...corrected.map((c) => `Sửa thông tin: ${c.fix}`)].filter(Boolean).join("\n");
-    try { const rc = await reviseContent(env, content, instr, "fast"); if (rc) next = rc; } catch (_) {}
+    try { const rc = await reviseContent(env, content, instr, "fast"); if (rc) { next = rc; applied = true; } } catch (e) { console.log("council revise", e.message); }
   }
   // "cần anh kiểm tra" chỉ còn những mục người kiểm tra chưa xác nhận được
   const unresolved = checks.length ? checks.filter((c) => c.status === "unresolved").map((c) => c.item) : (content.uncertain || []);
   next = { ...next, uncertain: unresolved, bilingual_off: content.bilingual_off, share: content.share, style: next.style || content.style };
   next.panel = {
-    score: d.final_score, summary: d.summary, edits: d.edits || "",
+    score: d.final_score, summary: d.summary, edits: applied ? d.edits || "đã sửa thông tin theo kết quả kiểm tra" : "", edits_failed: applied ? "" : [d.edits, ...corrected.map((c) => `Sửa thông tin: ${c.fix}`)].filter(Boolean).join("\n"),
     reviews: rv.map((r) => ({ key: r.key, score: r.score, verdict: r.verdict, issues: r.issues })),
     checks: checks.map((c) => ({ item: c.item, status: c.status, finding: c.finding })),
     gemini: Array.isArray(gchecks) ? { ok: gchecks.filter((x) => x.status === "ok").length, mismatch: gchecks.filter((x) => x.status === "mismatch").length, unknown: gchecks.filter((x) => x.status === "unknown").length }
@@ -152,6 +152,7 @@ export function panelText(p) {
     p.gemini ? (p.gemini.error ? `🔷 Gemini kiểm tra chéo: bỏ qua (${p.gemini.error})` : `🔷 Gemini kiểm tra chéo (Google Search): ${p.gemini.ok} khớp · ${p.gemini.mismatch} lệch · ${p.gemini.unknown} chưa rõ`) : "",
     p.checks.length ? "🔎 Kiểm tra thông tin:\n" + p.checks.map((c) => `• ${st[c.status] || c.status}: ${c.item}${c.status !== "unresolved" ? ` → ${c.finding}` : ""}`).join("\n") : "",
     p.edits ? "✍️ Đã tự sửa theo hội đồng." : "",
+    p.edits_failed ? `⚠️ Hội đồng đề nghị sửa nhưng em CHƯA sửa được, anh xem giúp:\n${String(p.edits_failed).slice(0, 600)}` : "",
   ].filter(Boolean).join("\n");
 }
 
