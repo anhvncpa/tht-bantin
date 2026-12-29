@@ -51,3 +51,15 @@ test("hội đồng chưa sửa được thì nói rõ, không ghi 'đã tự s�
   assert.doesNotMatch(panelText({ ...base, edits: "", edits_failed: "Sửa tiêu đề" }), /Đã tự sửa/);
   assert.match(panelText({ ...base, edits: "x", edits_failed: "" }), /Đã tự sửa/);
 });
+
+test("sửa bài: AI chỉ trả trường thay đổi, phần còn lại giữ nguyên bản cũ", async () => {
+  const { reviseContent } = await import("../src/claude.js");
+  const env = makeEnv(), net = mockNet();
+  const old = { title_line1: "Cũ", title_line2: "Dòng 2", highlight: { label: "Phạt", value: "10", unit: "triệu" }, points: { title: "Ý", items: [{ title: "a", text: "b" }] }, facebook_caption: "Bài cũ", hashtags: ["thue"], en: { title: "Old" } };
+  net.patch = { title_line1: "Mới", highlight: { value: "20" }, points: { title: "Ý", items: [{ title: "c", text: "d" }] } };
+  const r = await reviseContent(env, old, "Đổi tiêu đề");
+  assert.equal(r.title_line1, "Mới"); assert.equal(r.title_line2, "Dòng 2"); assert.equal(r.facebook_caption, "Bài cũ"); assert.deepEqual(r.en, { title: "Old" });
+  assert.deepEqual(r.highlight, { label: "Phạt", value: "20", unit: "triệu" }); assert.deepEqual(r.points.items, [{ title: "c", text: "d" }]);
+  const b = net.ai.at(-1); assert.equal(b.tools[0].name, "poster_patch"); assert.deepEqual(b.tools[0].input_schema.required, []);
+  net.patch = {}; assert.equal((await reviseContent(env, old, "x")).title_line1, "Cũ");
+});

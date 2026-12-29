@@ -46,6 +46,7 @@ export function mockNet() {
       const b = JSON.parse(opt.body); net.ai.push(b);
       if (net.aiDown) return J({ error: { type: "invalid_request_error", message: "hỏng" } }, 400);
       const names = (b.tools || []).map((t) => t.name), out = (name, input) => J({ content: [{ type: "tool_use", id: "t", name, input }], stop_reason: "tool_use", usage: { input_tokens: 1000, output_tokens: 1000 } });
+      if (names.includes("poster_patch")) return out("poster_patch", net.patch || {});
       if (names.includes("week_plan") && net.planCut-- > 0) return J({ content: [{ type: "text", text: "đã tra A" }, { type: "tool_use", id: "t", name: "week_plan", input: {} }], stop_reason: "max_tokens", usage: {} });
       if (names.includes("week_plan")) return out("week_plan", { ideas: net.ideas });
       if (names.includes("month_plan")) return out("month_plan", { theme: "Khoá sổ năm", weeks: ["a", "b", "c", "d"], services: ["Kiểm toán"] });

@@ -7,6 +7,9 @@ export const hubTag = (env, step, label) => { if (env?.HUB_RUN) { env.HUB_STEP =
 
 const TOOL = { name: "poster_content", description: "Nội dung poster + bài đăng mạng xã hội", input_schema: POSTER_SCHEMA, cache_control: { type: "ephemeral" } };
 const SYSTEM = [{ type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }];
+// Sửa bài: AI chỉ trả về những trường có thay đổi, không chép lại cả bài (trước đây ~15.000 token đầu ra mỗi lần sửa vài câu, hay bị cắt).
+const PATCH_TOOL = { name: "poster_patch", input_schema: { ...POSTER_SCHEMA, required: [] }, cache_control: { type: "ephemeral" },
+  description: "Các trường của poster CẦN THAY ĐỔI. Chỉ đưa vào những trường cấp cao nhất có sửa; mỗi trường đưa vào phải là giá trị mới ĐẦY ĐỦ (cả đối tượng, cả mảng, kể cả phần tử không đổi). Trường không sửa thì KHÔNG đưa vào, hệ thống giữ nguyên bản cũ." };
 
 // cheap: Haiku (kiểm chứng, dò tin) · fast: Sonnet (soạn bài) · strong: Opus (Soạn kỹ)
 export const modelFor = (env, quality) =>
@@ -181,11 +184,12 @@ export async function generateContent(env, { parts, note = "", verify = true, qu
 
 export async function reviseContent(env, content, instruction, quality = "fast") {
   const msg = await claude(env, {
-    model: modelFor(env, quality), max_tokens: 24000, system: SYSTEM, tools: [TOOL],
-    tool_choice: { type: "tool", name: "poster_content" },
+    model: modelFor(env, quality), max_tokens: 24000, system: SYSTEM, tools: [PATCH_TOOL],
+    tool_choice: { type: "tool", name: "poster_patch" },
     messages: [{ role: "user", content:
       "Nội dung poster hiện tại (JSON):\n" + JSON.stringify(content) +
-      `\n\nSửa theo yêu cầu sau, giữ nguyên phần không được nhắc tới:\n${instruction}` }],
+      `\n\nSửa theo yêu cầu sau:\n${instruction}` +
+      "\n\nGọi poster_patch đúng một lần, chỉ gồm các trường cần đổi (mỗi trường ghi đầy đủ giá trị mới). Rà hết các trường có nhắc tới chi tiết bị sửa (tiêu đề, ô nổi bật, ý chính, việc cần làm, bài Facebook, chú thích TikTok, YouTube, trang phụ) để bài không tự mâu thuẫn. Sửa câu chữ tiếng Việt nào có bản tiếng Anh thì đưa cả trường `en` đã cập nhật." }],
   });
   return fillMissing(toolInput(msg), content);
 }
