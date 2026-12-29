@@ -61,7 +61,7 @@ const TOOL = {
         properties: { hot: { type: "integer" }, qa: { type: "integer" }, cal: { type: "integer" }, err: { type: "integer" }, tool: { type: "integer" } },
         required: ["hot", "qa", "cal", "err", "tool"] },
       best_slots: { type: "array", items: { type: "string" }, minItems: 3, maxItems: 3, description: "3 khung giờ đăng tốt nhất (giờ VN, HH:MM)" },
-      preferred_styles: { type: "array", items: { type: "string", enum: ["1", "2", "3", "4", "5", "6"] }, maxItems: 3 },
+      preferred_styles: { type: "array", items: { type: "string", enum: ["1", "2", "3", "4", "5", "6", "7", "8", "9"] }, maxItems: 3 },
       agent_min_score: { type: "integer", minimum: 5, maximum: 9, description: "Tăng nếu anh huỷ nhiều bản nháp của agent; giảm nếu thiếu bài" },
       agent_max_per_scan: { type: "integer", minimum: 1, maximum: 2 },
       video_per_day: { type: "integer", minimum: 0, maximum: 1 },

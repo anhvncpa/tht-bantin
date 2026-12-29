@@ -96,6 +96,7 @@ async function scheduleAutoGo(env, job) {
 const styleKb = (id) => keyboard([
   [["1 Navy-cam", `st:${id}:1`], ["2 Swiss", `st:${id}:2`], ["3 Xanh ngọc", `st:${id}:3`]],
   [["4 Legal", `st:${id}:4`], ["5 Infographic", `st:${id}:5`], ["6 Trang vở ✍️", `st:${id}:6`]],
+  [["7 Cảnh báo hạn", `st:${id}:7`], ["8 Giải thích", `st:${id}:8`], ["9 Sơ đồ có/không", `st:${id}:9`]],
 ]);
 const pagesKb = (id) => keyboard([
   [["Tự động", `pg:${id}:auto`], ["1 trang", `pg:${id}:1`], ["2 trang", `pg:${id}:2`], ["3 trang", `pg:${id}:3`]],
@@ -584,11 +585,12 @@ async function generate(env, job) {
   }
   await attachShare(env, job);
   if (!job.style || job.style === "auto") {
-    job.style = STYLE_NAMES[content.style] ? content.style : String(((Number(recent[0]) || 0) % 6) + 1);
+    job.style = STYLE_NAMES[content.style] ? content.style : String(((Number(recent[0]) || 0) % 9) + 1);
     job.auto_style = true;
   }
   // Agent xu hướng: xen kẽ 50/50 – bài chẵn dùng phong cách xu hướng tuần (màu, font, nhạc), bài lẻ giữ mẫu THT
-  if (job.auto_style && !(await kvGet(env, `weekly:${job.id}`))) {
+  // Mẫu THT 2026 (7–9) chọn theo nội dung bài và có màu nhận diện riêng nên không thay bằng phong cách xu hướng
+  if (job.auto_style && !["7", "8", "9"].includes(String(job.style)) && !(await kvGet(env, `weekly:${job.id}`))) {
     const look = await trendLook(env, kvGet);
     const n = Number((await kvGet(env, "trend:n")) || 0);
     if (look && n % 2 === 0) { job.style = look.base_poster; job.content.trend_look = look; }
@@ -1123,7 +1125,7 @@ async function runTrends(env, chat, thenPlan = false, mktWeek = "") {
 // Mẫu video (4 mẫu nền sáng/tối xen kẽ): theo tính chất bài, tránh trùng 2 video liền nhau
 // navy / pagreen: màu PA Global (THT là thành viên) – xen kẽ để video đa dạng
 const VIDEO_THEMES = ["navy", "gold", "pagreen", "paper", "green", "red"];
-const STYLE_THEME = { 1: "red", 2: "paper", 3: "green", 4: "gold", 5: "paper", 6: "gold" };
+const STYLE_THEME = { 1: "red", 2: "paper", 3: "green", 4: "gold", 5: "paper", 6: "gold", 7: "red", 8: "paper", 9: "green" };
 async function videoTheme(env, job) {
   const saved = await kvGet(env, `vtheme:${job.id}`);
   if (saved) return saved;

@@ -62,10 +62,11 @@
   });
 
   // ---------- style picker ----------
-  const SWATCH = { "1": ["#172B3B", "#FC5A1B", "#FFFFFF"], "2": ["#FFFFFF", "#2345F5", "#0E1116"], "3": ["#0F2E2C", "#9BE7C4", "#F2C14E"], "4": ["#FBFBFA", "#6B1E2E", "#D9D2D3"], "5": ["#FFD23F", "#1E1E24", "#FF5C39"] };
+  const SWATCH = { "1": ["#172B3B", "#FC5A1B", "#FFFFFF"], "2": ["#FFFFFF", "#2345F5", "#0E1116"], "3": ["#0F2E2C", "#9BE7C4", "#F2C14E"], "4": ["#FBFBFA", "#6B1E2E", "#D9D2D3"], "5": ["#FFD23F", "#1E1E24", "#FF5C39"], "6": ["#FDFCF6", "#1F3A8A", "#C0392B"] };
+  const THT3 = ["#23272D", "#F7A933", "#009A57"];   // mẫu 7–9 dùng chung bảng màu nhận diện THT
   function renderStyles() {
     $("styles").innerHTML = Object.entries(STYLES).map(([k, s]) =>
-      `<button type="button" class="sw" data-style="${k}" aria-pressed="${k === state.style}"><span class="chip">${SWATCH[k].map((c) => `<span style="background:${c}"></span>`).join("")}</span><span class="lb">${k}. ${s.name}</span></button>`).join("");
+      `<button type="button" class="sw" data-style="${k}" aria-pressed="${k === state.style}"><span class="chip">${(SWATCH[k] || THT3).map((c) => `<span style="background:${c}"></span>`).join("")}</span><span class="lb">${k}. ${s.name}</span></button>`).join("");
   }
   $("styles").addEventListener("click", (ev) => {
     const b = ev.target.closest(".sw"); if (!b) return;
