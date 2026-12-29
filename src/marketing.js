@@ -148,18 +148,23 @@ Gọi week_plan đúng một lần.`;
     const ask = `Tiêu đề đã đăng gần đây (tránh trùng): ${recent.join(" | ") || "(trống)"}\n\n` +
       (instruction ? `Kế hoạch hiện tại:\n${JSON.stringify(current)}\n\nGiám đốc yêu cầu sửa: ${instruction}\nGiữ nguyên các bài không bị nhắc tới, trả về đầy đủ kế hoạch sau khi sửa.` : "Lập kế hoạch tuần.");
     const search = { type: "web_search_20250305", name: "web_search", max_uses: Number(env.PLAN_SEARCH_MAX || 5), allowed_domains: AGENT_DOMAINS };
-    let messages = [{ role: "user", content: ask }], got = null;
-    for (let turn = 0; turn < 4 && !got; turn++) {
-      const msg = await claude(henv, { model: modelFor(env, "fast"), max_tokens: 8000, system, tools: [search, PLAN_TOOL], messages });
-      got = toolInput(msg, "week_plan");
-      if (got) break;
+    // Lời gọi bị cắt vì hết token vẫn có khối week_plan nhưng rỗng → chỉ nhận khi thật sự có bài
+    const planOf = (msg) => { try { const t = toolInput(msg, "week_plan")?.ideas, l = typeof t === "string" ? JSON.parse(t) : t; return Array.isArray(l) ? arrange(l, days) : []; } catch (_) { return []; } };
+    let messages = [{ role: "user", content: ask }], notes = "", stops = [];
+    for (let turn = 0; turn < 4; turn++) {
+      const msg = await claude(henv, { model: modelFor(env, "fast"), max_tokens: 24000, system, tools: [search, PLAN_TOOL], messages });
+      stops.push(msg.stop_reason); items = planOf(msg);
+      if (items.length) break;
+      notes += msg.content.filter((b) => b.type === "text").map((b) => b.text).join("");
+      if (msg.stop_reason !== "pause_turn") break;
       messages = [...messages, { role: "assistant", content: msg.content }];
-      if (msg.stop_reason === "pause_turn") continue;
-      messages.push({ role: "user", content: "Gọi week_plan ngay với những gì đã có." });
-      got = toolInput(await claude(henv, { model: modelFor(env, "fast"), max_tokens: 8000, system, tools: [PLAN_TOOL], tool_choice: { type: "tool", name: "week_plan" }, messages }), "week_plan");
-      break;
     }
-    items = arrange(got?.ideas, days);
+    if (!items.length) {   // hỏi lại từ đầu, không tìm web nữa (không nối tiếp lượt bị cắt)
+      const msg = await claude(henv, { model: modelFor(env, "fast"), max_tokens: 24000, system, tools: [PLAN_TOOL], tool_choice: { type: "tool", name: "week_plan" },
+        messages: [{ role: "user", content: `${ask}${notes ? `\n\nThông tin đã tra được:\n${notes.slice(0, 12000)}` : ""}\n\nKhông tra thêm được nữa. Chỉ dùng quy định đã chắc chắn, mỗi dàn ý ngắn gọn.` }] });
+      stops.push(msg.stop_reason); items = planOf(msg);
+    }
+    if (!items.length) err = `AI không trả về bài nào (${stops.join(", ")})`;
   } catch (e) { err = e.message; }
   // Trong lúc soạn, anh có thể đã bấm lập lại hoặc duyệt → bỏ bản này
   w = await getWeek(env, deps, wk);

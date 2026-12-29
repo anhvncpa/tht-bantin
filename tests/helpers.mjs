@@ -37,7 +37,7 @@ export const idea = (n, day) => ({ pillar: ["hot", "qa", "err", "tool"][n % 4], 
 
 // net.tg: mọi lệnh Telegram đã "gửi"; net.ai: các lượt gọi AI; net.ideas/net.pick: AI trả gì
 export function mockNet() {
-  const net = { tg: [], ai: [], ideas: [idea(1, "Thứ Ba"), idea(2, "Thứ Tư"), idea(3, "Thứ Năm"), idea(4, "Thứ Sáu"), idea(5, "Dự phòng"), idea(6, "Dự phòng")], pick: null, article: null, articles: [], site: "", pages: {}, siteDown: false, egp: null, reply: null, replies: [], comments: [], fbPosted: [], docs: [], followers: 1000, fbDown: false, aiDown: false, unknown: [] };
+  const net = { planCut: 0, tg: [], ai: [], ideas: [idea(1, "Thứ Ba"), idea(2, "Thứ Tư"), idea(3, "Thứ Năm"), idea(4, "Thứ Sáu"), idea(5, "Dự phòng"), idea(6, "Dự phòng")], pick: null, article: null, articles: [], site: "", pages: {}, siteDown: false, egp: null, reply: null, replies: [], comments: [], fbPosted: [], docs: [], followers: 1000, fbDown: false, aiDown: false, unknown: [] };
   const J = (d, status = 200) => new Response(JSON.stringify(d), { status, headers: { "content-type": "application/json" } });
   globalThis.fetch = async (url, opt = {}) => {
     url = String(url);
@@ -46,6 +46,7 @@ export function mockNet() {
       const b = JSON.parse(opt.body); net.ai.push(b);
       if (net.aiDown) return J({ error: { type: "invalid_request_error", message: "hỏng" } }, 400);
       const names = (b.tools || []).map((t) => t.name), out = (name, input) => J({ content: [{ type: "tool_use", id: "t", name, input }], stop_reason: "tool_use", usage: { input_tokens: 1000, output_tokens: 1000 } });
+      if (names.includes("week_plan") && net.planCut-- > 0) return J({ content: [{ type: "text", text: "đã tra A" }, { type: "tool_use", id: "t", name: "week_plan", input: {} }], stop_reason: "max_tokens", usage: {} });
       if (names.includes("week_plan")) return out("week_plan", { ideas: net.ideas });
       if (names.includes("month_plan")) return out("month_plan", { theme: "Khoá sổ năm", weeks: ["a", "b", "c", "d"], services: ["Kiểm toán"] });
       if (names.includes("weekly_strategy")) return out("weekly_strategy", STRATEGY);
